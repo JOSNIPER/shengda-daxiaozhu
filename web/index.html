@@ -142,9 +142,6 @@
   <section class="page" id="page-exams" hidden>
     <header class="pagehead">
       <h1 id="exHead">学习</h1>
-      <button class="ghost-btn" id="examRefresh" aria-label="刷新">
-        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
-      </button>
     </header>
 
     <!-- 成绩原来单独占一个底部 tab。用户 2026-10-19 说：
@@ -154,7 +151,7 @@
          2026-10-22 又把学习通并进来、整个 tab 改叫「学习」。
          2026-11-05 用户要求把顺序改成「课程、成绩、学习通、学分」：
          每天要看的课表排第一，也是默认落进来的视图。 -->
-    <div class="seg" id="exSeg">
+    <div class="seg seg-major" id="exSeg">
       <button class="seg-btn on" data-view="course">课程</button>
       <button class="seg-btn" data-view="grade">成绩</button>
       <button class="seg-btn" data-view="cx">学习通</button>
@@ -309,7 +306,7 @@
     <header class="pagehead">
       <!-- 校历和空教室不再是底部 tab，是从课表页进来的「子页」，
            所以必须有可见的返回 —— 网页版没有安卓那个返回键。 -->
-      <button class="ghost-btn back" id="calBack" aria-label="返回课表">
+      <button class="ghost-btn back" id="calBack" aria-label="返回我的">
         <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
       </button>
       <h1>校历</h1>
@@ -489,18 +486,32 @@
              0.33.0 并为一张：整张卡点了就进个人信息弹层（`openProfileSheet`）。
              🔴 `#rowProfile` / `#meProfileHint` 这两个 id 必须留着 ——
                 判据按它们找「这一行在不在、能不能点、右边是不是学号」。 -->
-        <div class="card profilecard tap" id="rowProfile" role="button" tabindex="0">
-          <div class="avatar" id="meAvatar">王</div>
-          <div class="pinfo">
-            <!-- 学号挪到姓名这一行的右侧（原来是单独一列，正文 17px 之后
-                 它把「班级 · 专业」挤成了省略号）。副标题现在独占一行。 -->
-            <span class="prow">
-              <b id="meName">—</b>
-              <span class="pid"><span id="meProfileHint">—</span></span>
-            </span>
-            <span class="pmeta" id="meMeta">—</span>
+        <div class="card me-maincard">
+          <div class="profilecard tap" id="rowProfile" role="button" tabindex="0">
+            <div class="avatar" id="meAvatar">王</div>
+            <div class="pinfo">
+              <span class="prow">
+                <b id="meName">—</b>
+                <span class="pid"><span id="meProfileHint">—</span></span>
+              </span>
+              <span class="pmeta" id="meMeta">—</span>
+            </div>
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
           </div>
-          <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          <button class="row tap" id="rowAccounts">
+            <span class="k">账号管理</span>
+            <span class="rowend">
+              <span class="v muted" id="meAccounts">—</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <div class="row">
+            <span class="k">同步教务处数据</span>
+            <span class="rowend">
+              <span class="v muted" id="meSyncTime">—</span>
+              <button type="button" class="sync-pillbtn" id="btnSync" aria-label="同步教务处数据">同步</button>
+            </span>
+          </div>
         </div>
 
         <!-- 有数据但本机没存住密码时才出现。
@@ -560,28 +571,18 @@
              ⚠️ 这些 id（meSid/meDept/…）已经不在页面上，改成由弹层按需生成 ——
                 别在 renderMe 里再去找它们，找到的是 null。 -->
 
-        <!-- 0.1.13 重排成两张卡：上面管「账号和数据」（账号管理 / 同步 / 学期），
-             下面管「这台手机上的体验」（显示 / 作息 / 校历）。
-             原来五张卡一屏铺下来全是平级行，找不到东西；
-             分组后每卡 2~4 行，一屏就能看全。 -->
-        <div class="me-sec">数据与学期</div>
+        <div class="me-sec">通知与提醒</div>
         <div class="card">
-          <button class="row tap" id="rowAccounts">
-            <span class="k">账号管理</span>
+          <div class="row">
+            <span class="k">课前 15 分钟通知</span>
             <span class="rowend">
-              <span class="v muted" id="meAccounts">—</span>
-              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+              <button type="button" class="upd-tog" id="togClassNotify" aria-pressed="false">已关闭</button>
             </span>
-          </button>
-          <button class="row tap" id="btnSync">
-            <span class="k">同步教务处数据</span>
-            <!-- 整行都能点，但光看「刚刚同步」四个灰字看不出来能点，
-                 所以右边补一个刷新图标当暗示 -->
-            <span class="rowend">
-              <span class="v muted" id="meSyncTime">—</span>
-              <svg class="rowico" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg>
-            </span>
-          </button>
+          </div>
+        </div>
+
+        <div class="me-sec">学期与日程</div>
+        <div class="card">
           <button class="row tap" id="rowSemester">
             <span class="k">学期设置</span>
             <span class="rowend">
@@ -589,23 +590,13 @@
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
-        </div>
-
-        <div class="me-sec">课表与显示</div>
-        <div class="card">
-          <!-- 0.1.13 显示设置：字体大小、课程块配色收进一个弹层（原跳周弹层里的
-               配色挪了过来）。摘要显示当前档位，点开即改，所见即所得。
-               🔴 课表页**不跟随**字体缩放 —— 格子宽度是物理约束，
-                  见 app.css 末尾「字体大小设置」区的说明。 -->
-          <button class="row tap" id="rowDisplay">
-            <span class="k">显示设置</span>
+          <button class="row tap" id="rowCalendar">
+            <span class="k">校历</span>
             <span class="rowend">
-              <span class="v muted" id="meDisplay">—</span>
+              <span class="v muted">看这学期怎么排</span>
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
-          <!-- 余额提醒原来放在这里，2026-10-22 用户要求搬进「校园」页的
-               一卡通余额卡里 —— 提醒是针对那个余额的，离得近才有用。 -->
           <button class="row tap" id="btnTimes">
             <span class="k">上课时间</span>
             <span class="rowend">
@@ -613,14 +604,15 @@
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
-          <!-- 校历和空教室原来**只能**从课表页顶部进：校历靠点「第 1 周」那行字，
-               空教室靠一扇门的图标 —— 两条都是「不点不知道，点了才知道」。
-               🔴 0.35.0 起只留「校历」这一条：「找空教室」在课表页顶部已经有
-                  一个带字的按钮，两处都能进、两处都要维护。 -->
-          <button class="row tap" id="rowCalendar">
-            <span class="k">校历</span>
+        </div>
+        <p class="me-foot" id="startHint">「第几周」是按开学日期推出来的。</p>
+
+        <div class="me-sec">界面与课程</div>
+        <div class="card">
+          <button class="row tap" id="rowDisplay">
+            <span class="k">显示设置</span>
             <span class="rowend">
-              <span class="v muted">看这学期怎么排</span>
+              <span class="v muted" id="meDisplay">—</span>
               <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
             </span>
           </button>
@@ -632,7 +624,6 @@
             </span>
           </button>
         </div>
-        <p class="me-foot" id="startHint">「第几周」是按开学日期推出来的。</p>
 
         <!-- 学习通那一行 2026-10-22 删掉了：用户原话「跟现有的其他功能重复了」。
              它本来就是「学习」页学习通段的一个快捷方式，点过去还得再滚一次。
@@ -699,12 +690,31 @@
         </div>
       </div>
 
+      <div class="me-sec">数据备份</div>
+      <div class="card">
+        <button class="row tap" id="btnDataBackup">
+          <span class="k">备份日程与备注</span>
+          <span class="rowend">
+            <span class="v muted" id="meBackupStat">导出 / 导入</span>
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
+      </div>
+
+      <!-- ================= 关于软件（「我的」→ 关于软件）================= -->
       <div class="me-sec">关于</div>
-      <div class="card about">
+      <div class="card">
+        <button class="row tap" id="btnAboutApp">
+          <span class="k">关于软件</span>
+          <span class="rowend">
+            <span class="v muted">使用特色与说明</span>
+            <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+          </span>
+        </button>
         <!-- 版本号不写死在这里：app.js 的 APP_VERSION 是唯一来源，
              build_apk.py 和 version.json 都从那儿读。 -->
         <button class="row tap" id="btnUpdate">
-          <span class="k">关于与更新</span>
+          <span class="k">关于作者与更新</span>
           <span class="rowend">
             <span class="v muted" id="meVersion">—</span>
             <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
@@ -750,6 +760,17 @@
         <button class="row tap danger" id="btnClearCache">清除本机缓存</button>
       </div>
     </div>
+  </section>
+
+  <!-- ================= 关于软件（「我的」→ 关于软件）================= -->
+  <section class="page" id="page-about" hidden>
+    <header class="pagehead">
+      <button class="ghost-btn back" id="aboutBack" aria-label="返回我的">
+        <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+      </button>
+      <h1>关于软件</h1>
+    </header>
+    <div class="scroll" id="aboutBody"></div>
   </section>
 
 

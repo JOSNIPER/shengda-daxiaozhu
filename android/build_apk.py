@@ -82,8 +82,8 @@ UPD_PAGE_BASE = "https://JOSNIPER.github.io/" + REPO   # GitHub Pages（待启�
 RELEASE_BASE = ("https://github.com/" + GITHUB_USER + "/" + REPO
                 + "/releases/download")
 
-VERSION_NAME = "1.30"
-VERSION_CODE = 90
+VERSION_NAME = "1.33beta1"
+VERSION_CODE = 93
 PKG = "cc.ccwu.johan.daxiaozhu"
 MIN_SDK = 23
 TARGET_SDK = 33
@@ -142,7 +142,7 @@ def check_version_consistency():
         bad.append("app.js 的 APP_CODE 是 %s，应为 %d" % (gotc, VERSION_CODE))
 
     java = (HERE / "src" / "cc" / "ccwu" / "johan" / "daxiaozhu" / "MainActivity.java").read_text(encoding="utf-8")
-    m = re.search(r"DaXiaoZhu/([\d.]+)", java)
+    m = re.search(r"DaXiaoZhu/([\d.A-Za-z-]+)", java)
     got = m.group(1) if m else "(找不到)"
     if got != VERSION_NAME:
         bad.append("MainActivity 的 UA 后缀是 %s，应为 %s" % (got, VERSION_NAME))

@@ -473,6 +473,7 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
    放进轨道的话，滑到一半屏幕上会同时出现两条时间栏。 */
 .gutter {
   flex: 0 0 30px;
+  padding-right: 3px;
   display: grid;
   grid-template-columns: 30px;
   grid-template-rows: 40px repeat(var(--units, 10), var(--cell-h, 56px));
@@ -510,6 +511,7 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
   grid-auto-rows: 0;                 /* 由 template-rows 控制 */
   grid-template-rows: 40px repeat(var(--units, 10), var(--cell-h, 56px));
   gap: 1px;
+  overflow: hidden;
   /* 横滑翻周由 JS 接管（跟手拖动），纵向滚动留给浏览器。
      `pan-y` 是关键：不写它的话横向拖动会被当成「页面横向滚动」，
      JS 拿不到连续位移，翻周就变成「要么没反应、要么一下子跳过去」。 */
@@ -815,10 +817,10 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 .row:last-child { border-bottom: 0; }
 .row.tap:active { background: var(--line); }
-.row .k { color: var(--text); flex: 0 0 auto; }
+.row .k { color: var(--text); flex: 0 0 auto; margin-right: 12px; }
 .row .v { color: var(--sub); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .v.muted { color: var(--sub); font-size: var(--fs-13); }
-.rowend { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.rowend { flex: 1 1 auto; display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; overflow: hidden; }
 .rowico {
   width: 15px; height: 15px; flex: 0 0 auto; color: var(--sub);
   fill: none; stroke: currentColor; stroke-width: 1.8;
@@ -1216,6 +1218,44 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
               0 6px 14px -8px rgba(30, 74, 150, .45);
 }
 
+/* 页面顶部「大分类按钮」标准样式（如学习页：课程 / 成绩 / 学习通）。
+   与正文白色卡片（--card）明确区分：浅灰独立底座 + 实心主题色高亮选中态。 */
+.seg.seg-major {
+  margin: 2px 14px 12px;
+  padding: 4px;
+  gap: 5px;
+  background: var(--fill);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.seg.seg-major .seg-btn {
+  height: 36px;
+  border-radius: 10px;
+  font-size: var(--fs-14);
+  font-weight: 500;
+  color: var(--sub);
+  transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+.seg.seg-major .seg-btn.on {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  box-shadow: 0 3px 10px -3px rgba(107, 80, 89, .42);
+}
+@media (prefers-color-scheme: dark) {
+  .seg.seg-major {
+    background: rgba(255, 255, 255, .06);
+    border-color: rgba(255, 255, 255, .08);
+  }
+  .seg.seg-major .seg-btn.on {
+    color: #1c191a;
+    box-shadow: 0 3px 10px -3px rgba(0, 0, 0, .55);
+  }
+}
+
 /* 取某一学期考试时的提示。不用转圈动画：教务系统一次要好几秒，
    一行字比转圈更让人安心（知道它在干什么，而不是卡死了）。 */
 .exloading {
@@ -1431,33 +1471,38 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
    🔴 它同时是 `.card`，`margin-bottom` 走全局那档，别在这里再写一遍。 */
 .profilecard {
   background: var(--card); border-radius: var(--r); corner-shape: var(--corner-shape);
-  padding: 12px 16px; margin-bottom: var(--gap-card);
-  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; margin-bottom: var(--gap-card);
+  display: flex; align-items: center; gap: 14px;
 }
 .profilecard:active { background: var(--fill); }
 .avatar {
-  width: 46px; height: 46px; border-radius: var(--r-ctl); flex: 0 0 auto;
+  width: 48px; height: 48px; border-radius: var(--r-ctl); flex: 0 0 auto;
   background: var(--accent-grad); color: var(--primary-ink);
   box-shadow: 0 4px 12px -6px rgba(107, 80, 89, .55);
   display: grid; place-items: center; font-size: var(--fs-17); font-weight: 600;
 }
-.pinfo { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-/* 姓名 + 学号 一行（学号靠右）：正文抬到 17px 之后，学号原来单独占一列，
-   把「班级 · 专业」挤掉了 10.5px 变成省略号。挪进这一行就都放得下了。 */
-.prow { display: flex; align-items: baseline; justify-content: space-between;
-        gap: 8px; min-width: 0; }
+.pinfo {
+  flex: 1 1 auto; display: flex; flex-direction: column;
+  justify-content: center; gap: 5px; min-width: 0;
+}
+/* 姓名 + 学号胶囊同一行垂直居中，专业·班级在第二行左对齐，避免学号孤零零吊在右上角 */
+.prow {
+  display: flex; align-items: center; justify-content: flex-start;
+  gap: 8px; min-width: 0;
+}
 .prow b {
-  font-size: var(--fs-15); font-weight: 600; min-width: 0;
+  font-size: var(--fs-16); font-weight: 600; line-height: 1.25; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pinfo .pmeta {
-  font-size: var(--fs-13); color: var(--sub);
+  font-size: var(--fs-13); color: var(--sub); line-height: 1.3;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 学号靠右，等宽数字 */
+/* 学号胶囊紧随姓名旁，垂直居中对齐 */
 .profilecard .pid {
-  flex: 0 0 auto; font-size: var(--fs-11); color: var(--ter);
-  font-variant-numeric: tabular-nums;
+  flex: 0 0 auto; font-size: var(--fs-11); color: var(--sub);
+  background: var(--fill); padding: 2px 7px; border-radius: 999px;
+  font-variant-numeric: tabular-nums; line-height: 1.35;
 }
 /* 我的页面分组小标题与卡外脚注 */
 .me-sec {
@@ -2789,7 +2834,8 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 .cx-signtog:active { opacity: .6; }
 
 /* 课程分栏 + 视频任务点进度（v1.25） */
-.cx-subseg { margin: 0 0 10px; }
+.cx-subseg,
+.seg.seg-major.cx-subseg { margin: 0 0 10px; }
 .cx-cbar {
   display: flex; align-items: center; justify-content: space-between;
   gap: 8px; margin: 2px 2px 8px;
@@ -3142,7 +3188,8 @@ html[data-theme="dark"] .cx-ppill.done { background: rgba(46, 160, 67, 0.2); col
 }
 .card > .row + .row { margin-top: 4px; }
 .card > .row:first-child { margin-top: 6px; }
-.card > .row:last-child { margin-bottom: 6px; }
+.card > .row:last-child,
+.card > .row:has(+ .row[hidden]:last-child) { margin-bottom: 6px; }
 .card > .row::after { display: none; }
 /* 这些卡的行本来就是「贴边的一段内容」，不该被包成块 */
 .about > .row, .bindcard > .row, .ykt > .row, .todocard > .row,
@@ -3332,10 +3379,12 @@ html[data-theme="dark"] .cx-ppill.done { background: rgba(46, 160, 67, 0.2); col
   pointer-events: none;
   z-index: 1;
 }
-/* 节次栏同一条位置用伪元素画直线（g-slot 自身带圆角，直接加 border-top 会弯成弧线） */
+/* 节次栏同一条位置用伪元素画直线（g-slot 自身带圆角，直接加 border-top 会弯成弧线）
+   g-slot 自身有 .g-after-sep { margin-top: 4px }，因此 ::before 需设 top: -5px，
+   才能和右侧 .g-sep（margin-top: -1px）落在完全相同的水平线（间隙正中）。 */
 .g-slot.g-slot-sep { position: relative; }
 .g-slot.g-slot-sep::before {
-  content: ""; position: absolute; left: 2px; right: 2px; top: -1px;
+  content: ""; position: absolute; left: 2px; right: 2px; top: -5px;
   border-top: 1px dashed rgba(56, 42, 40, .28); pointer-events: none;
 }
 @media (prefers-color-scheme: dark) {
@@ -3386,6 +3435,23 @@ html[data-fs="l"] {
   --fs-12: 12px; --fs-13: 13px;  --fs-14: 14px;
   --fs-15: 15px; --fs-17: 17px;  --fs-20: 20px;
   --fs-22: 22px; --fs-34: 34px;
+}
+/* 课表文字独立缩放：只作用于周视图课程块与日视图卡片内部文字，不撑开格子与表头 */
+html[data-gfs="s"] #page-schedule .g-block,
+html[data-gfs="s"] #page-schedule .dayview {
+  --fs-10: 9px;
+  --fs-11: 10px;
+  --fs-12: 10.5px;
+  --fs-13: 11.5px;
+  --fs-15: 13.5px;
+}
+html[data-gfs="l"] #page-schedule .g-block,
+html[data-gfs="l"] #page-schedule .dayview {
+  --fs-10: 11.5px;
+  --fs-11: 12.5px;
+  --fs-12: 13.5px;
+  --fs-13: 14.5px;
+  --fs-15: 16.5px;
 }
 
 /* 「我的 → 字体大小」行内三颗档位胶囊，所见即所得（不弹层）。
@@ -3496,7 +3562,7 @@ html[data-fs="l"] {
  * ================================================================ */
 
 .cu-form { display: flex; flex-direction: column; gap: 10px; }
-.cu-seg  { margin-bottom: 2px; }
+.seg.seg-major.cu-seg { margin: 0 0 2px; }
 
 .cu-card {
   background: var(--fill);
@@ -3724,4 +3790,449 @@ html[data-fs="l"] {
 .cu-dot.on {
   transform: scale(1.18);
   box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent);
+}
+
+
+/* ================================================================
+ * 课程详情页重构（基本信息 + 每次上课提醒 + 作业备注）与课表角标
+ * ================================================================ */
+
+/* 课表块上的角标点（右上角） */
+.blk-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .75);
+}
+.blk-dot.todo   { background: #e11d48; }
+.blk-dot.remind { background: #2563eb; }
+
+.dv-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.dv-dot.todo   { background: #e11d48; }
+.dv-dot.remind { background: #2563eb; }
+
+/* 课程详情块容器（撞课时第一块不要顶部分隔线） */
+.cs-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cs-block:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+
+.cs-head { display: flex; flex-direction: column; gap: 2px; }
+.cs-head .sh-title { margin: 0; }
+.cs-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 4px;
+}
+.cs-subrow .cs-code { margin: 0; }
+
+.cs-hidebtn {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-11);
+  font-family: inherit;
+  cursor: pointer;
+}
+.cs-hidebtn:active { background: var(--fill); color: var(--text); }
+
+/* 2x2 紧凑基本信息卡 */
+.cs-infocard {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+  background: var(--fill);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.cs-infocell {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-13);
+}
+.cs-infocell.cs-infowide { grid-column: 1 / -1; }
+.cs-infocell .k { flex: 0 0 auto; color: var(--sub); font-size: var(--fs-12); }
+.cs-infocell .v {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 通用分组卡片（提醒、作业备注、颜色） */
+.cs-card {
+  background: var(--fill);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cs-cardhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cs-cardlab { font-size: var(--fs-13); font-weight: 600; color: var(--text); }
+.cs-cardtip { font-size: var(--fs-11); color: var(--sub); }
+
+.cs-inprow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cs-inp {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-13);
+  font-family: inherit;
+  outline: none;
+}
+.cs-inp:focus { border-color: var(--accent); }
+
+.cs-actbtn {
+  flex: 0 0 auto;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-12);
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+}
+.cs-actbtn.primary {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+.cs-actbtn.ghost {
+  background: transparent;
+  color: var(--sub);
+}
+.cs-actbtn:active { opacity: .75; }
+
+/* 作业备注列表（每条占一行，行末有对号✓和删除×） */
+.cs-todolist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cs-empty {
+  font-size: var(--fs-12);
+  color: var(--ter);
+  padding: 2px 0;
+}
+.cs-todo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 7px 8px 7px 10px;
+}
+.cs-todotxt {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-13);
+  color: var(--text);
+  word-break: break-word;
+  line-height: 1.35;
+}
+.cs-todo.done .cs-todotxt {
+  color: var(--sub);
+  text-decoration: line-through;
+  opacity: .72;
+}
+.cs-donetag {
+  flex: 0 0 auto;
+  font-size: var(--fs-10);
+  font-weight: 600;
+  color: #15803d;
+  background: rgba(22, 163, 74, .12);
+  padding: 2px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+@media (prefers-color-scheme: dark) {
+  .cs-donetag { color: #4ade80; background: rgba(74, 222, 128, .15); }
+}
+
+.cs-chkbtn {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1.5px solid var(--line-strong);
+  background: transparent;
+  color: var(--sub);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.cs-chkbtn.on {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #fff;
+}
+.cs-delbtn {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: 16px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.cs-delbtn:active { background: var(--fill); color: var(--danger); }
+
+/* 课表颜色单行横向滑动 */
+.cs-colorcard {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cs-colorcard .cs-cardlab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.cs-ccrow {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 !important;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: flex-start;
+  padding: 3px 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.cs-ccrow::-webkit-scrollbar { display: none; }
+.cs-ccrow .cc-dot { flex: 0 0 auto; }
+
+
+/* ================================================================
+ * 日程与备注 JSON 备份弹层
+ * ================================================================ */
+.bk-wrap { display: flex; flex-direction: column; gap: 10px; }
+.bk-wrap .sh-title { margin: 0; }
+.bk-wrap .sh-sub   { margin: 0; }
+.bk-btns { display: flex; gap: 8px; }
+.bk-btns .btn { flex: 1; margin: 0; text-align: center; }
+.bk-filebtn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.bk-ta {
+  width: 100%;
+  box-sizing: border-box;
+  height: 150px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--fs-11);
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+}
+.bk-ta:focus { border-color: var(--accent); }
+
+/* 同步行右侧独立文字胶囊按钮（与头像同一渐变底色） */
+.sync-pillbtn {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 12px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  color: var(--primary-ink);
+  box-shadow: 0 4px 12px -6px rgba(107, 80, 89, .55);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sync-pillbtn:active { opacity: .85; transform: scale(.96); }
+.sync-pillbtn:disabled { opacity: .5; cursor: default; }
+
+/* 每次上课提醒 —— 已保存状态下的紧凑信息提示栏 */
+.cs-remind-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #FEF3C7;
+  border: 1px solid rgba(217, 119, 6, .22);
+  color: #78350F;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.cs-remind-banner:active { opacity: .85; }
+.cs-remind-ico { flex: 0 0 auto; font-size: 14px; line-height: 1; }
+.cs-remind-txt {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: 1.35;
+  word-break: break-word;
+}
+.cs-remind-txt b { font-weight: 600; }
+.cs-remind-hint {
+  flex: 0 0 auto;
+  font-size: var(--fs-10);
+  opacity: .65;
+  white-space: nowrap;
+}
+@media (prefers-color-scheme: dark) {
+  .cs-remind-banner {
+    background: rgba(245, 158, 11, .14);
+    border-color: rgba(245, 158, 11, .28);
+    color: #FCD34D;
+  }
+}
+
+/* 「下一节课」提示框内的每次上课提醒：单行，放不下后半句用省略号 */
+.dn-main .dn-remind {
+  display: block;
+  font-style: normal;
+  font-size: var(--fs-11);
+  color: #B45309;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-color-scheme: dark) {
+  .dn-main .dn-remind { color: #FBBF24; }
+}
+
+/* ================================================================
+ * 「我的」主卡整合（头像/信息 + 账号管理 + 同步）& 备份提示 & 关于软件大页面
+ * ================================================================ */
+.me-maincard .profilecard {
+  background: transparent;
+  box-shadow: none !important;
+  border-radius: 0;
+  margin-bottom: 4px;
+  padding: 14px 16px 10px;
+  border-bottom: .5px solid var(--line);
+}
+.me-maincard .profilecard:active { background: var(--fill); }
+
+.bk-tip {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--sub);
+  background: var(--fill);
+  padding: 8px 10px;
+  border-radius: 9px;
+  line-height: 1.45;
+}
+
+/* 关于软件独立大页面 */
+.ab-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+}
+.ab-logo {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  background: var(--accent-grad);
+  color: var(--primary-ink);
+  font-size: var(--fs-22);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 4px 12px -6px rgba(107, 80, 89, .55);
+}
+.ab-htxt { flex: 1 1 auto; min-width: 0; }
+.ab-htxt h2 { margin: 0 0 4px; font-size: var(--fs-17); font-weight: 700; color: var(--text); }
+.ab-htxt p  { margin: 0; font-size: var(--fs-12); color: var(--sub); }
+
+.ab-card {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ab-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: var(--fill);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+.ab-ico {
+  flex: 0 0 auto;
+  font-size: 18px;
+  line-height: 1.25;
+  margin-top: 1px;
+}
+.ab-txt { flex: 1 1 auto; min-width: 0; }
+.ab-txt b {
+  display: block;
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 3px;
+}
+.ab-txt p {
+  margin: 0;
+  font-size: var(--fs-12);
+  color: var(--sub);
+  line-height: 1.5;
 }

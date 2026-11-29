@@ -16,6 +16,7 @@ const KEY = {
   card: 'zt.card', apps: 'zt.apps', notice: 'zt.notice',
   customCourses: 'zt.customCourses',   // 自定义课程（多周重复）
   customEvents:  'zt.customEvents',    // 自定义事件（单次）
+  courseNotes:   'zt.courseNotes',     // 课程备注（作业待办 + 每次上课提醒）
 };
 const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -24,8 +25,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '1.30';
-const APP_CODE = 90;
+const APP_VERSION = '1.33beta1';
+const APP_CODE = 93;
 
 /* 两套运行环境共用这一份界面：
      NATIVE=false  手机浏览器 + 电脑上的 bridge.py（凭据用 Windows DPAPI 存在电脑）
@@ -174,6 +175,8 @@ let CFG = Object.assign(
     // 字体大小（0.1.13）：'s' 小 ×0.9 / 'std' 标准 ×1 / 'l' 大 ×1.12。
     // 只影响课表以外的页面 —— 课表格子字号是物理约束，见 app.css「字体大小设置」区。
     fontScale: 'std',
+    // 课表格子内部文字大小：'s' 小 / 'std' 标准 / 'l' 大，独立于全局字体大小。
+    gridFontScale: 'std',
     // 每课自定义颜色（0.1.13）：课程 code → 马卡龙色 hex（详情弹层里选）。
     // 0.1.14 定稿：手动色**优先**于自动色；「淡茶色」按钮 = 清空手动 + 重新随机。
     courseColors: {},
@@ -190,6 +193,8 @@ let CFG = Object.assign(
     // 余额提醒：默认开着、阈值 20 元。一卡通刷完才发现没钱是最常见的懊恼，
     // 而这条提示是**常驻行内提示**，不弹窗 —— 弹窗会被点掉，行内的一直在。
     alertOn: true, alertLow: 20,
+    // 课前 15 分钟通知开关（默认关闭）
+    classNotify: false,
     // 🔴 0.1.12 起「检查更新」改成纯外链入口（去 GitHub Releases），
     // 不再自动检查、也不在应用内下载。下面四个字段是旧自更新实现留下的，
     // 只为兼容老用户本机已存的 settings 而保留，界面已经不再读写它们。
@@ -218,6 +223,15 @@ function applyFontScale() {
   });
 }
 applyFontScale();
+
+function applyGridFontScale() {
+  const v = ['s', 'std', 'l'].indexOf(CFG.gridFontScale) >= 0 ? CFG.gridFontScale : 'std';
+  document.documentElement.setAttribute('data-gfs', v);
+  document.querySelectorAll('#gfsSeg .fs-opt').forEach((b) => {
+    b.classList.toggle('on', b.dataset.gfs === v);
+  });
+}
+applyGridFontScale();
 
 // 认旧的默认作息：等于 LEGACY_TIMES 就说明用户没真改过，直接换成新的。
 // （只要有一条不一样就尊重用户的选择，不覆盖）
@@ -664,6 +678,29 @@ function occupancy(week) {
   return map;
 }
 
+/** 在教务排课基础上合并本周有效的自定义课程与临时事件，专供「下一节课」提示条检索。 */
+function occWithCustom(week) {
+  const base = occupancy(week);
+  const out = {};
+  Object.keys(base).forEach((k) => { out[k] = base[k].slice(); });
+  const pushItem = (item, isCourse) => {
+    const label = (item.emoji ? item.emoji + ' ' : '') + item.name;
+    const room = isCourse ? (item.room || '') : (item.note || '自定义日程');
+    const virtual = { name: label, room: room, teacher: item.teacher || '' };
+    (item.periods || []).forEach((p) => {
+      const k = item.day + ':' + p;
+      (out[k] = out[k] || []).push(virtual);
+    });
+  };
+  getCustomCourses().forEach((c) => {
+    if ((c.weeks || []).includes(week)) pushItem(c, true);
+  });
+  getCustomEvents().forEach((c) => {
+    if (c.week === week) pushItem(c, false);
+  });
+  return out;
+}
+
 /* ---------------- 隐藏课程 ----------------
  * 为什么需要：教务系统的数据里会有「你实际上不上的课」——实测郑航 2026 秋季
  * 就有一门「高等数学Ⅰ(二)」，四个时段**全部**和别的课撞车，而学生实际课表里没有它。
@@ -743,12 +780,12 @@ function weekendBusy(week) {
    那是别的学校的内容，整块删除，不保留占位。
    公告仍在「功能」页里（见 SUB_PARENT.notice），抓到本校公告源后再说要不要升格。 */
 const TABS = ['schedule', 'exams', 'campus', 'me'];
-const SUBPAGES = ['calendar', 'accounts', 'notice'];
+const SUBPAGES = ['calendar', 'accounts', 'notice', 'about'];
 /* 2026-11-03：用户明确「空教室直接删了」——页面与入口一并移除。 */
 /* 子页是从哪个 tab 进去的 —— 返回时回那里，底部也要高亮那一个。
    原来只有校历/空教室两个、都挂在课表下，所以写死成 'schedule'；
    0.14.0 的「账号管理」是从「我的」进去的，再写死就会高亮错 tab。 */
-const SUB_PARENT = { calendar: 'schedule', accounts: 'me', notice: 'campus' };
+const SUB_PARENT = { calendar: 'me', accounts: 'me', about: 'me', notice: 'campus' };
 
 /* 当前真正在显示哪一页。
    🔴 不能拿 `.tab.active` 反推：子页亮的是「课表」，在空教室页按返回
@@ -770,6 +807,7 @@ function switchTab(name) {
   if (name === 'campus') renderCampus();
   // 校历纯本地计算，没有网络，每次进来重画一遍就行（跨零点后周次会变）
   if (name === 'calendar') renderCalendar();
+  if (name === 'about') renderAboutPage();
   // 公告：本机有就先画，再按新鲜度决定要不要后台刷。
   // （以前是「第一次进来才抓」，等于每次都从空白页开始等 6 个学校站点。）
   if (name === 'notice') enterNotice();
@@ -1703,7 +1741,12 @@ function buildWeekGrid(week) {
         const tname = String(main.teacher || '').split(/[,，、]/)[0].trim();
         if (tname) foot += '<div class="bt">' + esc(tname) + '</div>';
       }
-      blk.innerHTML = names + foot;
+      const badge = here.reduce((acc, c) => {
+        if (acc === 'todo') return acc;
+        const k = courseBadgeKind(String(c.name || c.code || '').trim());
+        return k || acc;
+      }, '');
+      blk.innerHTML = names + foot + (badge ? '<i class="blk-dot ' + badge + '"></i>' : '');
       // 0.1.7：不再写 data-par（右下角单/双周角标已按用户要求删除）。
       // 不写之后 .bt 也不用再为它让出 12px，教师名能多显示一两个字。
       blk.addEventListener('click', () => openCourseSheet(here, d, startP, span, week));
@@ -1790,7 +1833,7 @@ function renderDayNextInner(date) {
     return;
   }
 
-  const occ = occupancy(wk);
+  const occ = occWithCustom(wk);
   const dayIdx = (date.getDay() + 6) % 7;
   const tt = times();
   const units = curTT().unitCount || 10;
@@ -1817,13 +1860,21 @@ function renderDayNextInner(date) {
   const where = (c) => roomFull(main(c).room) || '教室没写';
   const fit = () => fitGridHeight();   // dn-next 行会改变高度，格子得重算
 
+  const remindOf = (c) => {
+    const k = String((c && (c.name || c.code)) || '').trim();
+    const r = k ? getCourseNote(k).remind : '';
+    return r ? '<em class="dn-remind">🔔 ' + esc(r) + '</em>' : '';
+  };
+
   if (cur) {
     const left = cur.e - nowMin;
     // 上课中也把「下一节」预告带上 —— 课间要做的决定提前给
     let nxtHtml = '';
     if (next) {
+      const nr = getCourseNote(String(main(next).name || main(next).code || '').trim()).remind;
       nxtHtml = '<span class="dn-next">下一节 ' + hhmm(next.s) + ' ' +
-        esc(main(next).name) + ' @' + esc(where(next)) + '</span>';
+        esc(main(next).name) + ' @' + esc(where(next)) +
+        (nr ? ' · 🔔 ' + esc(nr) : '') + '</span>';
     }
     el.className = 'daynext live';
     el.innerHTML = '<span class="dn-tag">正在上</span>' +
@@ -1841,7 +1892,8 @@ function renderDayNextInner(date) {
     el.className = 'daynext soon';
     el.innerHTML = '<span class="dn-tag">下一节</span>' +
       '<span class="dn-main"><b>' + esc(main(next).name) + '</b>' +
-      '<em>' + hhmm(next.s) + ' – ' + esc(where(next)) + '</em></span>' +
+      '<em>' + hhmm(next.s) + ' – ' + esc(where(next)) + '</em>' +
+      remindOf(main(next)) + '</span>' +
       (side ? '<span class="dn-side">' + side + '</span>' : '');
     el.hidden = false;
     fit();
@@ -1853,13 +1905,14 @@ function renderDayNextInner(date) {
     const d2 = addDays(date, off);
     const w2 = weekOf(d2);
     if (w2 < 1 || w2 > total) break;
-    const occ2 = occupancy(w2);
+    const occ2 = occWithCustom(w2);
     const di2 = (d2.getDay() + 6) % 7;
     for (let p = 0; p < units; p++) {
       const here2 = occ2[di2 + ':' + p];
       if (!here2 || !here2.length) continue;
       const t2s = toMin(tt[p] && tt[p][0]);
       nd = {
+        course: here2[0],
         name: here2[0].name,
         room: roomFull(here2[0].room) || '教室没写',
         time: t2s !== null ? hhmm(t2s) : '',
@@ -1878,7 +1931,8 @@ function renderDayNextInner(date) {
     el.className = 'daynext done';
     el.innerHTML = '<span class="dn-tag">' + esc(tag) + '</span>' +
       '<span class="dn-main"><b>' + esc(nd.time + ' ' + nd.name) + '</b>' +
-      '<em>' + esc(nd.room) + '</em></span>';
+      '<em>' + esc(nd.room) + '</em>' +
+      remindOf(nd.course) + '</span>';
     el.hidden = false;
     fit();
     return;
@@ -1996,10 +2050,16 @@ function buildDayPage(date) {
         ? ('background:' + tone.bg + ';border-left-color:' + tone.bg + ';color:#262122')
         : '';
     }
+    const dvBadge = m.isCustom ? '' : m.courses.reduce((acc, c) => {
+      if (acc === 'todo') return acc;
+      const k = courseBadgeKind(String(c.name || c.code || '').trim());
+      return k || acc;
+    }, '');
     return '<div class="dv-item">' +
       '<div class="dv-time"><b>' + (startT || '—') + '</b><i>' + (endT || '') + '</i></div>' +
       '<div class="' + dvCls + '"' + (dvStyle ? ' style="' + dvStyle + '"' : '') + '>' +
-        '<div class="dv-head"><span class="dv-name">' + esc(main.name) + '</span>' +
+        '<div class="dv-head"><span class="dv-name">' + esc(main.name) +
+          (dvBadge ? '<i class="dv-dot ' + dvBadge + '"></i>' : '') + '</span>' +
           '<span class="dv-period">' + periodsText(periods) + '</span></div>' +
         '<div class="dv-meta">' + esc(roomFull(main.room)) +
           (main.teacher ? (main.room ? ' · ' : '') + esc(main.teacher) : '') + '</div>' +
@@ -2020,7 +2080,63 @@ function buildDayPage(date) {
   return box;
 }
 
+/* ---------------- 课程备注（作业待办 + 每次上课提醒） ---------------- */
+function getAllCourseNotes() {
+  return store.get(KEY.courseNotes, {}) || {};
+}
+function getCourseNote(key) {
+  if (!key) return { remind: '', todos: [] };
+  const all = getAllCourseNotes();
+  const item = all[key];
+  if (!item || typeof item !== 'object') return { remind: '', todos: [] };
+  return {
+    remind: String(item.remind || ''),
+    todos: Array.isArray(item.todos) ? item.todos : [],
+  };
+}
+function saveCourseNote(key, note) {
+  if (!key) return;
+  const all = getAllCourseNotes();
+  const remind = String((note && note.remind) || '').trim();
+  const todos = Array.isArray(note && note.todos) ? note.todos : [];
+  if (!remind && !todos.length) {
+    delete all[key];
+  } else {
+    all[key] = { remind, todos };
+  }
+  store.set(KEY.courseNotes, all);
+}
+/** 返回课程块角标类型：'todo'（有未完成作业）| 'remind'（仅有每次提醒）| '' */
+function courseBadgeKind(key) {
+  if (!key) return '';
+  const n = getCourseNote(key);
+  if (n.todos.some((t) => !t.done)) return 'todo';
+  if (n.remind) return 'remind';
+  return '';
+}
+
 /* ---------------- 课程详情 ---------------- */
+function renderCourseTodosHtml(todos) {
+  if (!todos || !todos.length) {
+    return '<div class="cs-empty">暂无作业备注，在上方输入后点「添加」</div>';
+  }
+  return todos.map((t) =>
+    '<div class="cs-todo' + (t.done ? ' done' : '') + '" data-tid="' + escAttr(t.id) + '">' +
+      '<span class="cs-todotxt">' + esc(t.text) + '</span>' +
+      (t.done ? '<span class="cs-donetag">已完成</span>' : '') +
+      '<button type="button" class="cs-chkbtn' + (t.done ? ' on' : '') +
+        '" data-act="toggle" aria-label="标记完成">✓</button>' +
+      '<button type="button" class="cs-delbtn" data-act="del" aria-label="删除">×</button>' +
+    '</div>'
+  ).join('');
+}
+
+function courseTodoStatText(todos) {
+  if (!todos || !todos.length) return '';
+  const undone = todos.filter((t) => !t.done).length;
+  return undone ? undone + ' 项未完成' : '全部已完成';
+}
+
 function openCourseSheet(courses, day, period, span, week) {
   const tt = times();
   const periods = [];
@@ -2032,43 +2148,69 @@ function openCourseSheet(courses, day, period, span, week) {
     const w = c.weeks || [];
     const odd = w.length > 1 && w.every((x) => x % 2 === 1);
     const even = w.length > 1 && w.every((x) => x % 2 === 0);
-    // 0.1.14 课表颜色色板：一排马卡龙圆点 + 「恢复自动」圆点。
-    // 🔴 key 与分配/渲染同一套：**课程名**（code 会因教务拆条而不同）。
-    // cur 取色顺序：手动色 > 自动分配色 —— 自动色存在时「恢复自动」那颗
-    // 保持选中（课表显示的就是它）；手动覆盖后对应色圆点亮起。
     const hasKey = !!(c.name || c.code);
     const ckey = String(c.name || c.code || '').trim();
     const cur = hasKey ? ((CFG.courseColors || {})[ckey] || '') : '';
-    const curAuto = hasKey ? ((CFG.autoColors || {})[ckey] || '') : '';
+    const note = getCourseNote(ckey);
+
     const ccrow = hasKey
-      ? '<div class="cclab">课表颜色</div>' +
-        '<div class="ccrow" data-key="' + esc(ckey) + '">' +
-          '<button type="button" class="cc-dot cc-auto' + (cur ? '' : ' on') +
-            '" data-c="" aria-label="恢复自动分配的颜色"></button>' +
-          MACARON.map((h) =>
-            '<button type="button" class="cc-dot' + (cur === h ? ' on' : '') +
-            '" data-c="' + h + '" style="background:' + h + '" aria-label="' + h + '"></button>'
-          ).join('') +
+      ? '<div class="cs-card cs-colorcard">' +
+          '<span class="cs-cardlab">课表颜色</span>' +
+          '<div class="ccrow cs-ccrow" data-key="' + escAttr(ckey) + '">' +
+            '<button type="button" class="cc-dot cc-auto' + (cur ? '' : ' on') +
+              '" data-c="" aria-label="恢复自动分配的颜色"></button>' +
+            MACARON.map((h) =>
+              '<button type="button" class="cc-dot' + (cur === h ? ' on' : '') +
+              '" data-c="' + h + '" style="background:' + h + '" aria-label="' + h + '"></button>'
+            ).join('') +
+          '</div>' +
         '</div>'
       : '';
-    return '<div class="sh-block">' +
-      '<div class="sh-title">' + esc(c.name) + '</div>' +
-      '<div class="sh-sub">' + esc(c.code || '') + '</div>' +
-      '<div class="sh-rows">' +
-        '<div class="sh-row"><span class="k">教师</span><span class="v">' + esc(c.teacher || '—') + '</span></div>' +
-        '<div class="sh-row"><span class="k">教室</span><span class="v">' + esc(c.room || '—') + '</span></div>' +
-        '<div class="sh-row"><span class="k">时间</span><span class="v">星期' + DAY_CN[day] + ' ' +
+
+    const noteCards = hasKey
+      ? '<div class="cs-remindwrap" data-note-key="' + escAttr(ckey) + '"></div>' +
+        '<div class="cs-card" data-todo-key="' + escAttr(ckey) + '">' +
+          '<div class="cs-cardhead">' +
+            '<span class="cs-cardlab">📝 作业备注</span>' +
+            '<span class="cs-cardtip cs-todostat">' + esc(courseTodoStatText(note.todos)) + '</span>' +
+          '</div>' +
+          '<div class="cs-inprow">' +
+            '<input type="text" class="cs-inp cs-todo-inp" maxlength="60" ' +
+              'placeholder="记一条作业，如：明天交英语作文…">' +
+            '<button type="button" class="cs-actbtn primary cs-todo-add">添加</button>' +
+          '</div>' +
+          '<div class="cs-todolist">' + renderCourseTodosHtml(note.todos) + '</div>' +
+        '</div>'
+      : '';
+
+    return '<div class="sh-block cs-block">' +
+      '<div class="cs-head">' +
+        '<div class="sh-title">' + esc(c.name) + '</div>' +
+        '<div class="cs-subrow">' +
+          '<span class="sh-sub cs-code">' + esc(c.code || '课程详情') + '</span>' +
+          (c.code
+            ? '<button type="button" class="cs-hidebtn" data-code="' + escAttr(c.code) + '">隐藏这门课</button>'
+            : '') +
+        '</div>' +
+      '</div>' +
+
+      '<div class="cs-infocard">' +
+        '<div class="cs-infocell"><span class="k">教师</span><span class="v">' + esc(c.teacher || '—') + '</span></div>' +
+        '<div class="cs-infocell"><span class="k">教室</span><span class="v">' + esc(c.room || '—') + '</span></div>' +
+        '<div class="cs-infocell cs-infowide"><span class="k">时间</span><span class="v">星期' + DAY_CN[day] + ' ' +
           periodsText(periods) + (t1 ? '（' + t1 + ' - ' + (t2 || '') + '）' : '') + '</span></div>' +
-        '<div class="sh-row"><span class="k">周次</span><span class="v">' + weeksText(w) +
+        '<div class="cs-infocell cs-infowide"><span class="k">周次</span><span class="v">' + weeksText(w) +
           (odd ? '（单周）' : (even ? '（双周）' : '')) + '</span></div>' +
       '</div>' +
+
+      noteCards +
       ccrow +
-      '<button class="sh-hide" data-code="' + esc(c.code || '') + '">隐藏这门课</button>' +
-      '</div>';
+    '</div>';
   }).join('');
   $('sheetMask').hidden = false;
 
-  $('sheetBody').querySelectorAll('.sh-hide').forEach((btn) => {
+  // 隐藏课程
+  $('sheetBody').querySelectorAll('.cs-hidebtn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const code = btn.dataset.code;
       if (!code) return;
@@ -2078,9 +2220,126 @@ function openCourseSheet(courses, day, period, span, week) {
     });
   });
 
-  // 选色：按课程名存 CFG.courseColors[key]（与分配/渲染同一套 key）、
-  // 立刻重画课表（弹层不关，能接着选别的课）。
-  // 选中态只刷新这一排按钮 —— 整个 sheetBody 重写会把滚动位置丢掉。
+  // 每次上课提醒：有内容时默认展示为紧凑提示条，双击或长按切换编辑态
+  $('sheetBody').querySelectorAll('[data-note-key]').forEach((wrap) => {
+    const key = wrap.dataset.noteKey;
+    const renderRemind = (editing, focusInp) => {
+      const n = getCourseNote(key);
+      if (!editing && n.remind) {
+        wrap.innerHTML =
+          '<div class="cs-remind-banner" title="双击或长按编辑">' +
+            '<span class="cs-remind-ico">🔔</span>' +
+            '<span class="cs-remind-txt"><b>每次上课提醒：</b>' + esc(n.remind) + '</span>' +
+            '<span class="cs-remind-hint">长按/双击修改</span>' +
+          '</div>';
+        const banner = wrap.querySelector('.cs-remind-banner');
+        let pressTimer = null;
+        banner.addEventListener('dblclick', () => renderRemind(true, true));
+        banner.addEventListener('touchstart', () => {
+          pressTimer = setTimeout(() => { pressTimer = null; renderRemind(true, true); }, 450);
+        }, { passive: true });
+        ['touchend', 'touchmove', 'touchcancel'].forEach((ev) => {
+          banner.addEventListener(ev, () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } });
+        });
+        return;
+      }
+
+      wrap.innerHTML =
+        '<div class="cs-card">' +
+          '<div class="cs-cardhead">' +
+            '<span class="cs-cardlab">🔔 每次上课提醒</span>' +
+            '<span class="cs-cardtip">常驻提醒，如要带的物品</span>' +
+          '</div>' +
+          '<div class="cs-inprow">' +
+            '<input type="text" class="cs-inp cs-remind-inp" maxlength="40" ' +
+              'placeholder="如：带实验指导书、计算器…" value="' + escAttr(n.remind) + '">' +
+            '<button type="button" class="cs-actbtn primary cs-remind-save">保存</button>' +
+            (n.remind ? '<button type="button" class="cs-actbtn ghost cs-remind-clr">清空</button>' : '') +
+          '</div>' +
+        '</div>';
+
+      const inp = wrap.querySelector('.cs-remind-inp');
+      const saveBtn = wrap.querySelector('.cs-remind-save');
+      const clrBtn = wrap.querySelector('.cs-remind-clr');
+      const commit = (val, showToast) => {
+        const cur = getCourseNote(key);
+        const nextVal = String(val || '').trim();
+        cur.remind = nextVal;
+        saveCourseNote(key, cur);
+        renderSchedule();
+        renderRemind(false, false);
+        if (showToast) toast(nextVal ? '上课提醒已保存' : '已清除上课提醒');
+      };
+      if (saveBtn) saveBtn.addEventListener('click', () => commit(inp.value, true));
+      if (clrBtn) clrBtn.addEventListener('click', () => commit('', true));
+      if (inp) {
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); commit(inp.value, true); }
+        });
+        if (focusInp) {
+          inp.focus();
+          inp.setSelectionRange(inp.value.length, inp.value.length);
+        }
+      }
+    };
+    renderRemind(false, false);
+  });
+
+  // 作业备注：添加 / 勾选已完成 / 删除
+  $('sheetBody').querySelectorAll('[data-todo-key]').forEach((card) => {
+    const key = card.dataset.todoKey;
+    const inp = card.querySelector('.cs-todo-inp');
+    const addBtn = card.querySelector('.cs-todo-add');
+    const listEl = card.querySelector('.cs-todolist');
+    const statEl = card.querySelector('.cs-todostat');
+
+    const repaint = (n) => {
+      listEl.innerHTML = renderCourseTodosHtml(n.todos);
+      if (statEl) statEl.textContent = courseTodoStatText(n.todos);
+      renderSchedule();
+    };
+
+    const addTodo = () => {
+      const txt = (inp.value || '').trim();
+      if (!txt) { toast('请输入作业内容'); return; }
+      const n = getCourseNote(key);
+      n.todos.unshift({
+        id: 'td_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+        text: txt,
+        done: false,
+        ts: Date.now(),
+      });
+      saveCourseNote(key, n);
+      inp.value = '';
+      repaint(n);
+    };
+
+    if (addBtn) addBtn.addEventListener('click', addTodo);
+    if (inp) {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); addTodo(); }
+      });
+    }
+
+    listEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const row = btn.closest('[data-tid]');
+      if (!row) return;
+      const tid = row.dataset.tid;
+      const n = getCourseNote(key);
+      if (btn.dataset.act === 'toggle') {
+        const it = n.todos.find((t) => t.id === tid);
+        if (it) it.done = !it.done;
+      } else if (btn.dataset.act === 'del') {
+        n.todos = n.todos.filter((t) => t.id !== tid);
+      }
+      saveCourseNote(key, n);
+      repaint(n);
+    });
+  });
+
+  // 选色：按课程名存 CFG.courseColors[key]
   $('sheetBody').querySelectorAll('.ccrow').forEach((row) => {
     const key = row.dataset.key;
     if (!key) return;
@@ -2379,16 +2638,11 @@ function openWeekSheet() {
     html += '<div class="sheetbtns">' +
       '<button class="btn" id="wkFiveDay">' + (fd ? '显示周末' : '隐藏周末') +
       '</button>' +
-      '<button class="btn" id="wkToCalendar">看校历</button>' +
       '<button class="btn" id="wkToSemester">学期设置</button></div>';
   }
   $('sheetBody').innerHTML = html;
   $('sheetMask').hidden = false;
   if (ttIsNow()) {
-    $('wkToCalendar').addEventListener('click', () => {
-      $('sheetMask').hidden = true;
-      switchTab('calendar');
-    });
     $('wkToSemester').addEventListener('click', openSemesterSheet);
     $('wkFiveDay').addEventListener('click', () => {
       CFG.fiveDay = !CFG.fiveDay;
@@ -2641,7 +2895,7 @@ document.addEventListener('visibilitychange', () => {
 /* 空教室和校历是课表页的「子页」（底部固定 5 个 tab 之后收进来的）。
    进出都走 switchTab —— 不要自己改 hidden，否则 CUR_PAGE、底部高亮、
    系统返回键三处会互相打架。 */
-$('calBack').addEventListener('click', () => switchTab('schedule'));
+$('calBack').addEventListener('click', () => switchTab('me'));
 boundEl('wkDays', 'click', () => {
   CFG.fiveDay = !CFG.fiveDay;
   store.set(KEY.settings, CFG);
@@ -2812,6 +3066,29 @@ function courseMeta() {
     }
   });
   return map;
+}
+
+/** 在教务排课基础上合并本周有效的自定义课程与临时事件，专供「下一节课」提示条检索。 */
+function occWithCustom(week) {
+  const base = occupancy(week);
+  const out = {};
+  Object.keys(base).forEach((k) => { out[k] = base[k].slice(); });
+  const pushItem = (item, isCourse) => {
+    const label = (item.emoji ? item.emoji + ' ' : '') + item.name;
+    const room = isCourse ? (item.room || '') : (item.note || '自定义日程');
+    const virtual = { name: label, room: room, teacher: item.teacher || '' };
+    (item.periods || []).forEach((p) => {
+      const k = item.day + ':' + p;
+      (out[k] = out[k] || []).push(virtual);
+    });
+  };
+  getCustomCourses().forEach((c) => {
+    if ((c.weeks || []).includes(week)) pushItem(c, true);
+  });
+  getCustomEvents().forEach((c) => {
+    if (c.week === week) pushItem(c, false);
+  });
+  return out;
 }
 
 function courseGroups() {
@@ -4606,6 +4883,13 @@ function renderMe() {
   // 版本号在 HTML 里只留一个占位（「—」），真值从 APP_VERSION 来。
   // 写死在 HTML 里的话，改版本号就会漏掉这一处。
   $('meVersion').textContent = 'v' + APP_VERSION;
+  if ($('meBackupStat')) {
+    const cc = getCustomCourses().length;
+    const ce = getCustomEvents().length;
+    const cn = Object.keys(getAllCourseNotes()).length;
+    const total = cc + ce + cn;
+    $('meBackupStat').textContent = total ? total + ' 项本地数据' : '导出 / 导入';
+  }
   const bound = !!(DATA && DATA.profile && DATA.profile.studentId);
   $('meBound').hidden = !bound;
   $('meUnbound').hidden = bound;
@@ -4655,7 +4939,7 @@ function renderMe() {
   const p = DATA.profile;
   $('meAvatar').textContent = (p.name || '?').slice(0, 1);
   $('meName').textContent = p.name || '—';
-  $('meMeta').textContent = (p.className || '') + (p.major ? ' · ' + p.major : '');
+  $('meMeta').textContent = [p.className, p.major].filter(Boolean).join(' · ') || '—';
 
   // 个人信息收成了一行（见 index.html 里那段注释）。
   // 右边小字只写学号 —— 名字和班级上面那张头像卡已经有了，
@@ -4693,7 +4977,13 @@ function renderMe() {
   const hid = CFG.hidden || [];
   $('btnHidden').hidden = hid.length === 0;
   $('meHidden').textContent = hid.length + ' 门';
-  if ($('rowCalendar')) $('rowCalendar').style.marginBottom = hid.length ? '' : '6px';
+
+  if ($('togClassNotify')) {
+    const on = !!CFG.classNotify;
+    $('togClassNotify').classList.toggle('on', on);
+    $('togClassNotify').setAttribute('aria-pressed', on ? 'true' : 'false');
+    $('togClassNotify').textContent = on ? '已开启' : '已关闭';
+  }
 
   // 把「按这个开学日期算，现在是第几周」直接写出来。
   // 周次是靠开学日期推的，学校实际开学日期差一周，整张课表就整体错一周 ——
@@ -5096,23 +5386,33 @@ $('rowProfile').addEventListener('click', openProfileSheet);
    老用户本机残留的 settings 字段无害。
    字体大小不影响课表页（格子物理约束），CSS 层整页回退，JS 不用管。 */
 function displaySummary() {
-  const fsLab = { s: '字体小', std: '字体标准', l: '字体大' };
+  const fsLab = { s: '小字', std: '标准', l: '大字' };
+  const gfsLab = { s: '课表小', std: '课表标准', l: '课表大' };
   const manual = Object.keys(CFG.courseColors || {}).length;
-  const theme = CFG.colorTheme === 'tea' ? '淡茶色' : '马卡龙色';
-  return (fsLab[['s', 'std', 'l'].indexOf(CFG.fontScale) >= 0 ? CFG.fontScale : 'std']) +
-    ' · ' + (manual ? theme + '（部分自定义）' : theme);
+  const theme = CFG.colorTheme === 'tea' ? '淡茶' : '马卡龙';
+  const fs = ['s', 'std', 'l'].indexOf(CFG.fontScale) >= 0 ? CFG.fontScale : 'std';
+  const gfs = ['s', 'std', 'l'].indexOf(CFG.gridFontScale) >= 0 ? CFG.gridFontScale : 'std';
+  return [fsLab[fs], gfs !== 'std' ? gfsLab[gfs] : '', manual ? theme + '·自定' : theme]
+    .filter(Boolean).join(' · ');
 }
 
 function openDisplaySheet() {
   const fs = ['s', 'std', 'l'].indexOf(CFG.fontScale) >= 0 ? CFG.fontScale : 'std';
+  const gfs = ['s', 'std', 'l'].indexOf(CFG.gridFontScale) >= 0 ? CFG.gridFontScale : 'std';
   const tea = CFG.colorTheme === 'tea';
   $('sheetBody').innerHTML =
     '<div class="sh-title">显示设置</div>' +
-    '<div class="palrow"><span class="pallab">字体大小</span>' +
+    '<div class="palrow"><span class="pallab">界面字体</span>' +
       '<div class="palopts" id="fsSeg">' +
         '<button type="button" class="fs-opt' + (fs === 's' ? ' on' : '') + '" data-fs="s">小</button>' +
         '<button type="button" class="fs-opt' + (fs === 'std' ? ' on' : '') + '" data-fs="std">标准</button>' +
         '<button type="button" class="fs-opt' + (fs === 'l' ? ' on' : '') + '" data-fs="l">大</button>' +
+      '</div></div>' +
+    '<div class="palrow"><span class="pallab">课表文字</span>' +
+      '<div class="palopts" id="gfsSeg">' +
+        '<button type="button" class="fs-opt' + (gfs === 's' ? ' on' : '') + '" data-gfs="s">小</button>' +
+        '<button type="button" class="fs-opt' + (gfs === 'std' ? ' on' : '') + '" data-gfs="std">标准</button>' +
+        '<button type="button" class="fs-opt' + (gfs === 'l' ? ' on' : '') + '" data-gfs="l">大</button>' +
       '</div></div>' +
     '<div class="palrow"><span class="pallab">课程块配色</span>' +
       // 0.1.17 双主题（用户：淡茶色和马卡龙色自主选择）。
@@ -5122,13 +5422,11 @@ function openDisplaySheet() {
         '<button type="button" class="popt' + (tea ? '' : ' on') + '" data-theme="macaron">马卡龙色</button>' +
       '</div></div>' +
     // 说明放灰字（.sh-sub），不能用 .tip —— 那是红色错误样式（app.css:2281 的规矩）
-    '<p class="sh-sub">「淡茶色」是灰调四色系；「马卡龙」从十个清亮颜色里给每门课随机' +
-    '分配、同一张课表不重复。切换配色会清掉单门课手动改过的颜色；' +
-    '单门课的颜色在课表点开课程详情里选。' +
-    '字体大小不改变课表格子里的字 —— 格子宽度是固定的，字号跟着变会撑破。</p>';
+    '<p class="sh-sub">「界面字体」与「课表文字」可分别调节；课表文字仅缩放课程格子里的字，不改变格子大小。' +
+    '「淡茶色」是灰调四色系；「马卡龙」从十个清亮颜色里给每门课随机分配、同一张课表不重复。</p>';
   $('sheetMask').hidden = false;
 
-  $('sheetBody').querySelectorAll('.fs-opt').forEach((b) => {
+  $('sheetBody').querySelectorAll('#fsSeg .fs-opt').forEach((b) => {
     b.addEventListener('click', () => {
       const v = b.dataset.fs;
       if (CFG.fontScale === v) return;
@@ -5137,6 +5435,18 @@ function openDisplaySheet() {
       applyFontScale();
       $('meDisplay').textContent = displaySummary();
       toast(v === 's' ? '已切换为小字号' : v === 'l' ? '已切换为大字号' : '已恢复标准字号');
+    });
+  });
+  $('sheetBody').querySelectorAll('#gfsSeg .fs-opt').forEach((b) => {
+    b.addEventListener('click', () => {
+      const v = b.dataset.gfs;
+      if (CFG.gridFontScale === v) return;
+      CFG.gridFontScale = v;
+      store.set(KEY.settings, CFG);
+      applyGridFontScale();
+      fitRoomLines($('wkTrack'));
+      $('meDisplay').textContent = displaySummary();
+      toast(v === 's' ? '课表文字已切换为小号' : v === 'l' ? '课表文字已切换为大号' : '课表文字已恢复标准');
     });
   });
   // 切换主题 = 全部覆盖（用户 0.1.14 规则）：清手动色 + 清自动分配，
@@ -5226,17 +5536,22 @@ $('btnTimes').addEventListener('click', () => {
     '两套作息来自学校教务处文件，按日期自动切换；也可以手动锁定一套。</div>' +
     '<div class="schedopts">' + opt('auto', '按日期自动') + opt('standard', '标准作息') +
     opt('summer', '夏令作息') + '</div>' +
-    rows(cur, '当前生效的作息');
+    '<div id="schedPreview">' + rows(cur, '当前生效的作息') + '</div>';
 
   $('sheetMask').hidden = false;
   $('sheetBody').querySelectorAll('.schedopt').forEach((b) => {
     b.addEventListener('click', () => {
-      CFG.schedMode = b.dataset.mode;
+      const nextMode = b.dataset.mode;
+      if (CFG.schedMode === nextMode && !CFG.times) return;
+      CFG.schedMode = nextMode;
       // 撤掉旧版自由编辑可能留下的数据 —— 它的优先级比新开关高，留着会打架
       CFG.times = null;
       store.set(KEY.settings, CFG);
       renderSchedule(); renderMe();
-      $('sheetMask').hidden = true;
+      $('sheetBody').querySelectorAll('.schedopt').forEach((x) =>
+        x.classList.toggle('on', x.dataset.mode === nextMode));
+      const prev = $('schedPreview');
+      if (prev) prev.innerHTML = rows(times(), '当前生效的作息');
       toast('已切换为' + (SCHED_NAME[CFG.schedMode] || '按日期自动'));
     });
   });
@@ -6818,7 +7133,7 @@ function cxPaintTodo() {
   html += cxSignCardHtml(d);
 
   // 签到下面紧接全宽二分栏切换：[ 作业 | 课程 ]，点哪个下面全宽展开对应内容
-  html += '<div class="seg cx-seg cx-subseg" id="cxSubSeg">' +
+  html += '<div class="seg seg-major cx-seg cx-subseg" id="cxSubSeg">' +
     '<button class="seg-btn' + (cxTab === 'work' ? ' on' : '') + '" data-cxtab="work">作业</button>' +
     '<button class="seg-btn' + (cxTab === 'courses' ? ' on' : '') + '" data-cxtab="courses">课程</button>' +
   '</div>';
@@ -7386,26 +7701,15 @@ $('btnReauth').addEventListener('click', async () => {
     setBusy(btn, false, '保存并同步');
   }
 });
-$('btnSync').addEventListener('click', doSync);
+$('btnSync').addEventListener('click', async () => {
+  const ok = await askConfirm('同步教务处数据',
+    '将重新从教务系统拉取课表、成绩和考试安排，确定现在同步吗？', '确认同步');
+  if (ok) doSync();
+});
 $('schRefresh').addEventListener('click', () => {
   // 课表页的刷新和「我的 → 同步教务处数据」是同一件事：
   // 课表、成绩、考试一起重新拉，不是只刷课表。
   if (!DATA) { toast('先绑定账号'); return; }
-  doSync();
-});
-$('examRefresh').addEventListener('click', () => {
-  if (!DATA) { toast('先绑定账号'); return; }
-  // 看的是成绩 ⇒ 只能整份同步（成绩是随整份同步下来的，没有单取接口）
-  if (CFG.examView === 'grade') { doSync(); return; }
-  // 看的是别的学期就只刷那一个学期；当前学期才走整份同步
-  // （整份同步要重登、重取课表成绩，为了看一眼旧学期的考试不值当）
-  const curId = (DATA.exams && DATA.exams.semesterId) || '';
-  if (examTerm && examTerm !== curId) {
-    delete EXAM_ERR[examTerm];
-    if (DATA.examsBySem) delete DATA.examsBySem[examTerm];
-    loadExamTerm(examTerm);
-    return;
-  }
   doSync();
 });
 
@@ -8293,7 +8597,7 @@ function openUpdateSheet() {
   ];
   const autoOn = CFG.updOn !== false;
   $('sheetBody').innerHTML =
-    '<div class="sh-title">关于与更新</div>' +
+    '<div class="sh-title">关于作者与更新</div>' +
     '<div class="sh-sub">达小助 v' + esc(APP_VERSION) + '（build ' + APP_CODE + '）· ' +
       esc(updAgo(CFG.updLast)) + '</div>' +
     '<div class="upd-row">' +
@@ -9806,7 +10110,7 @@ function openCustomSheet(day, period, week, existing) {
       '<div class="sh-sub" id="cuSub"></div>' +
 
       // 类型分段切换
-      '<div class="seg flat cu-seg">' +
+      '<div class="seg seg-major cu-seg">' +
         '<button type="button" class="seg-btn' + (!isEv ? ' on' : '') + '" data-cu-type="course">自定义课程</button>' +
         '<button type="button" class="seg-btn' +  (isEv ? ' on' : '') + '" data-cu-type="event">临时事件</button>' +
       '</div>' +
@@ -10096,5 +10400,241 @@ function appendCustomBlocks(grid, week, cols) {
     openCustomSheet(day, period, week, null);
   });
 })();
+
+/* ================================================================
+ * 日程与备注 JSON 备份（导出 / 导入）
+ * ----------------------------------------------------------------
+ * 导出内容包含：customCourses（自定义课程）、customEvents（临时事件）、
+ * courseNotes（课程作业备注与每次上课提醒）。
+ * ================================================================ */
+function buildBackupPayload() {
+  return {
+    app: 'daxiaozhu',
+    version: APP_VERSION,
+    exportedAt: new Date().toISOString(),
+    customCourses: getCustomCourses(),
+    customEvents: getCustomEvents(),
+    courseNotes: getAllCourseNotes(),
+  };
+}
+
+function mergeBackupPayload(raw) {
+  let obj = null;
+  try {
+    obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  } catch (e) {
+    return { ok: false, error: 'JSON 格式不正确，请检查是否完整' };
+  }
+  if (!obj || typeof obj !== 'object') {
+    return { ok: false, error: '无效的备份数据' };
+  }
+  const hasAny = Array.isArray(obj.customCourses) ||
+                 Array.isArray(obj.customEvents) ||
+                 (obj.courseNotes && typeof obj.courseNotes === 'object');
+  if (!hasAny) {
+    return { ok: false, error: '未找到 customCourses / customEvents / courseNotes 字段' };
+  }
+
+  let added = 0;
+  if (Array.isArray(obj.customCourses)) {
+    const cur = getCustomCourses();
+    const ids = new Set(cur.map((x) => x.id));
+    obj.customCourses.forEach((x) => {
+      if (!x || !x.name) return;
+      if (x.id && ids.has(x.id)) return;
+      if (!x.id) x.id = customId('cc');
+      ids.add(x.id);
+      cur.push(x);
+      added++;
+    });
+    saveCustomCourses(cur);
+  }
+  if (Array.isArray(obj.customEvents)) {
+    const cur = getCustomEvents();
+    const ids = new Set(cur.map((x) => x.id));
+    obj.customEvents.forEach((x) => {
+      if (!x || !x.name) return;
+      if (x.id && ids.has(x.id)) return;
+      if (!x.id) x.id = customId('ce');
+      ids.add(x.id);
+      cur.push(x);
+      added++;
+    });
+    saveCustomEvents(cur);
+  }
+  if (obj.courseNotes && typeof obj.courseNotes === 'object') {
+    const cur = getAllCourseNotes();
+    Object.keys(obj.courseNotes).forEach((k) => {
+      const inc = obj.courseNotes[k];
+      if (!inc || typeof inc !== 'object') return;
+      const ex = cur[k] || { remind: '', todos: [] };
+      if (!ex.remind && inc.remind) { ex.remind = String(inc.remind).trim(); added++; }
+      const existingIds = new Set((ex.todos || []).map((t) => t.id));
+      const exTexts = new Set((ex.todos || []).map((t) => t.text));
+      (Array.isArray(inc.todos) ? inc.todos : []).forEach((t) => {
+        if (!t || !t.text) return;
+        if ((t.id && existingIds.has(t.id)) || exTexts.has(t.text)) return;
+        ex.todos = ex.todos || [];
+        ex.todos.push({
+          id: t.id || 'td_' + Date.now() + '_' + Math.floor(Math.random() * 999),
+          text: String(t.text),
+          done: !!t.done,
+          ts: t.ts || Date.now(),
+        });
+        added++;
+      });
+      cur[k] = ex;
+    });
+    store.set(KEY.courseNotes, cur);
+  }
+  return { ok: true, added };
+}
+
+function openDataBackupSheet() {
+  const payload = buildBackupPayload();
+  const jsonStr = JSON.stringify(payload, null, 2);
+  const cc = payload.customCourses.length;
+  const ce = payload.customEvents.length;
+  const cn = Object.keys(payload.courseNotes).length;
+
+  $('sheetBody').innerHTML =
+    '<div class="bk-wrap">' +
+      '<div class="sh-title">备份日程与备注</div>' +
+      '<div class="sh-sub">自定义课程 ' + cc + ' 门 · 临时事件 ' + ce + ' 条 · 课程备注 ' + cn + ' 门</div>' +
+      '<p class="bk-tip">复制 JSON 之后，在新版本之内粘贴进下面的框内即可实现同步。</p>' +
+      '<div class="bk-btns">' +
+        '<button type="button" class="btn primary" id="bkCopy">复制 JSON</button>' +
+        '<button type="button" class="btn" id="bkDown">下载文件</button>' +
+      '</div>' +
+      '<textarea class="bk-ta" id="bkTa" spellcheck="false" placeholder="这里显示导出的 JSON；也可粘贴别人的 JSON 后点下方「导入并合并」">' +
+        esc(jsonStr) +
+      '</textarea>' +
+      '<div class="bk-btns">' +
+        '<label class="btn bk-filebtn">从文件导入<input type="file" id="bkFile" accept=".json,application/json" hidden></label>' +
+        '<button type="button" class="btn primary" id="bkImport">导入并合并</button>' +
+      '</div>' +
+    '</div>';
+  $('sheetMask').hidden = false;
+
+  $('bkCopy').addEventListener('click', async () => {
+    const text = $('bkTa').value || jsonStr;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        toast('已复制 JSON 到剪贴板');
+        return;
+      }
+    } catch (e) {}
+    $('bkTa').select();
+    try {
+      document.execCommand('copy');
+      toast('已复制 JSON 到剪贴板');
+    } catch (e) {
+      toast('请全选文本框内容手动复制');
+    }
+  });
+
+  $('bkDown').addEventListener('click', () => {
+    const text = $('bkTa').value || jsonStr;
+    try {
+      const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'daxiaozhu-backup-' + ymd(today0()) + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('已触发下载');
+    } catch (e) {
+      toast('当前环境不支持直接下载，请点「复制 JSON」保存');
+    }
+  });
+
+  $('bkFile').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      $('bkTa').value = String(reader.result || '');
+      toast('文件已读取，点「导入并合并」生效');
+    };
+    reader.readAsText(f, 'utf-8');
+  });
+
+  $('bkImport').addEventListener('click', () => {
+    const res = mergeBackupPayload($('bkTa').value);
+    if (!res.ok) { toast(res.error); return; }
+    closeSheet();
+    renderSchedule();
+    renderMe();
+    toast(res.added ? '已合并导入 ' + res.added + ' 项内容' : '数据已是最新，无新增项');
+  });
+}
+
+function renderAboutPage() {
+  const box = $('aboutBody');
+  if (!box) return;
+  const feats = [
+    {
+      ico: '📅',
+      title: '轻量课表与智能预告',
+      desc: '支持周/日双视图滑动切换，底部实时显示正在上与下一节课；双击空白格子可添加自定义课程或临时事件。',
+    },
+    {
+      ico: '📝',
+      title: '课堂提醒与作业备注',
+      desc: '点开任意课程即可记录「每次上课提醒」（保存后变为紧凑提示条，长按或双击可修改）和逐条「作业备注」（可勾选已完成或删除），并在课表右上角亮起小圆点提示。',
+    },
+    {
+      ico: '🎓',
+      title: '成绩绩点与学习通整合',
+      desc: '自动同步各学期课程成绩与绩点趋势；内置学习通待办作业、签到状态查看，点击课程可直达学习通页面。',
+    },
+    {
+      ico: '🎨',
+      title: '个性化显示与校历作息',
+      desc: '提供淡茶 / 马卡龙双色系与单课自定义配色，界面字体与课表文字大小可独立调节；内置校历与标准/夏令作息切换。',
+    },
+    {
+      ico: '🔒',
+      title: '只读安全与 JSON 备份',
+      desc: '纯只读工具，绝不代替提交任何教务或签到操作；账号密码加密保存在本机，支持一键导出与导入自定义日程及备注。',
+    },
+  ];
+  box.innerHTML =
+    '<div class="ab-hero card">' +
+      '<div class="ab-logo">达</div>' +
+      '<div class="ab-htxt">' +
+        '<h2>达小助</h2>' +
+        '<p>郑州升达经贸管理学院轻量校园助手 · v' + esc(APP_VERSION) + '</p>' +
+      '</div>' +
+    '</div>' +
+    '<div class="me-sec">核心特色</div>' +
+    '<div class="card ab-card">' +
+      feats.map((f) =>
+        '<div class="ab-item">' +
+          '<span class="ab-ico">' + f.ico + '</span>' +
+          '<div class="ab-txt">' +
+            '<b>' + esc(f.title) + '</b>' +
+            '<p>' + esc(f.desc) + '</p>' +
+          '</div>' +
+        '</div>'
+      ).join('') +
+    '</div>' +
+    '<p class="me-foot">安装包体积小巧、无广告无后台驻留；换机或升级前可在「我的 → 备份日程与备注」导出 JSON，在新版本中粘贴导入即可恢复。</p>';
+}
+
+boundEl('btnAboutApp', 'click', () => switchTab('about'));
+boundEl('aboutBack', 'click', () => switchTab('me'));
+boundEl('togClassNotify', 'click', () => {
+  const next = !CFG.classNotify;
+  CFG.classNotify = next;
+  store.set(KEY.settings, CFG);
+  renderMe();
+  toast(next ? '已开启课前 15 分钟通知开关（原生推送将在下版接入）' : '已关闭课前 15 分钟通知');
+});
+boundEl('btnDataBackup', 'click', openDataBackupSheet);
 
 boot();
