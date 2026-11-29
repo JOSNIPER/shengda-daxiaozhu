@@ -3465,181 +3465,263 @@ html[data-fs="l"] {
 
 
 /* ================================================================
- * 自定义课程 / 自定义事件 —— 课表格子样式
+ * 自定义课程 / 自定义事件 —— 周视图 & 日视图格子样式
  * ================================================================ */
 
-/* 自定义课程块：左侧 3px 实线区分 */
 .g-block.cu-block-course {
   border-left: 3px solid rgba(0,0,0,.22);
   color: #262122;
 }
-/* 自定义事件块：虚线边框 */
 .g-block.cu-block-event {
-  border: 2px dashed rgba(0,0,0,.28);
+  border: 1.5px dashed rgba(0,0,0,.28);
   color: #262122;
   background-image: none !important;
 }
 .g-block.cu-block-course,
-.g-block.cu-block-event {
-  opacity: .93;
+.g-block.cu-block-event { opacity: .94; }
+
+.dv-card.cu-dv-event {
+  border: 1.5px dashed rgba(0,0,0,.28);
+  border-left-width: 4px;
+  border-left-style: solid;
 }
+
 @media (prefers-color-scheme: dark) {
   .g-block.cu-block-course { border-left-color: rgba(255,255,255,.35); color: #1a1a1a; }
   .g-block.cu-block-event  { border-color: rgba(255,255,255,.35); color: #1a1a1a; }
 }
 
 /* ================================================================
- * 自定义课程 / 自定义事件 —— 添加弹层内样式
+ * 自定义课程 / 自定义事件 —— 弹层卡片化布局
  * ================================================================ */
 
-/* 类型切换行 */
-.cu-typrow {
+.cu-form { display: flex; flex-direction: column; gap: 10px; }
+.cu-seg  { margin-bottom: 2px; }
+
+.cu-card {
+  background: var(--fill);
+  border-radius: 14px;
+  padding: 12px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cu-block { display: flex; flex-direction: column; gap: 6px; }
+.cu-lab   { font-size: var(--fs-12); color: var(--sub); font-weight: 500; }
+.cu-labrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
-  margin-bottom: 16px;
 }
-.cu-typchip {
-  flex: 1;
-  padding: 8px 4px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
-  background: transparent;
-  color: var(--sub);
-  font-size: var(--fs-14);
-  font-weight: 500;
+.cu-txt { font-size: var(--fs-13); color: var(--sub); }
+
+/* 名称行 + Emoji 触发按钮 */
+.cu-nameline { display: flex; align-items: center; gap: 8px; }
+.cu-emojitrig {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 11px;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  font-size: 20px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
-  transition: background .15s, color .15s, border-color .15s;
 }
-.cu-typchip.on {
-  background: var(--accent);
-  color: #fff;
+.cu-emojitrig.is-empty { opacity: .55; filter: grayscale(1); }
+.cu-emojitrig:active { transform: scale(.94); }
+
+/* Emoji 选择网格面板 */
+.cu-emojipick {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  padding: 8px;
+  background: var(--card);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.cu-emojipick[hidden] { display: none; }
+.cu-emojibtn {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cu-emojibtn.cu-emojinone { font-size: var(--fs-12); color: var(--sub); }
+.cu-emojibtn.on {
+  background: var(--fill);
   border-color: var(--accent);
 }
 
-/* 字段区 */
-.cu-fields { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
-.cu-label  { font-size: var(--fs-12); color: var(--sub); margin-bottom: 2px; display: block; }
-.cu-req    { color: var(--danger); }
-
-/* 名称行（emoji + 文本）*/
-.cu-nameline { display: flex; gap: 6px; }
-.cu-emoji-inp {
-  width: 46px;
-  flex: 0 0 46px;
-  text-align: center;
-  font-size: var(--fs-18);
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
-  background: var(--card);
-  color: var(--fg);
-  padding: 6px 4px;
-}
-
-/* 通用输入框 */
+/* 输入框 & 并排两列 */
 .cu-inp {
-  flex: 1;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
   background: var(--card);
-  color: var(--fg);
-  font-size: var(--fs-15);
-  padding: 8px 10px;
+  color: var(--text);
+  font-size: var(--fs-14);
+  padding: 0 11px;
   outline: none;
 }
 .cu-inp:focus { border-color: var(--accent); }
+.cu-nameline .cu-inp { height: 40px; font-size: var(--fs-15); font-weight: 500; }
 
-/* 数字输入框（周次）*/
-.cu-num-inp {
-  width: 52px;
-  text-align: center;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
+.cu-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cu-col  { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cu-noterow { display: flex; flex-direction: column; gap: 4px; }
+
+/* 星期 / 节次 / 周次 紧凑网格 */
+.cu-chipgrid { display: grid; gap: 5px; }
+.cu-daygrid  { grid-template-columns: repeat(7, 1fr); }
+.cu-pgrid    { grid-template-columns: repeat(6, 1fr); }
+.cu-wgrid    { grid-template-columns: repeat(7, 1fr); }
+
+.cu-chip {
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   background: var(--card);
-  color: var(--fg);
-  font-size: var(--fs-15);
-  padding: 6px 4px;
-}
-.cu-num-inp:focus { border-color: var(--accent); outline: none; }
-
-/* 下拉选择 */
-.cu-sel {
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
-  background: var(--card);
-  color: var(--fg);
-  font-size: var(--fs-14);
-  padding: 6px 8px;
-  outline: none;
-}
-
-/* 分区（节次、周次、色板）*/
-.cu-section { margin: 14px 0 2px; }
-.cu-seclab  { font-size: var(--fs-12); color: var(--sub); margin-bottom: 8px; }
-
-/* 起止/指定 模式切换 */
-.cu-durrow { display: flex; gap: 6px; margin-bottom: 10px; }
-.cu-durchip {
-  padding: 5px 14px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
-  background: transparent;
-  color: var(--sub);
+  color: var(--text);
   font-size: var(--fs-13);
+  font-weight: 500;
   cursor: pointer;
+  padding: 0;
+  text-align: center;
   transition: background .12s, color .12s, border-color .12s;
 }
-.cu-durchip.on {
+.cu-chip.on {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
 }
 
-/* 起止范围行 */
+/* 小型模式切换（起止范围 / 手动选周） */
+.cu-minitabs {
+  display: inline-flex;
+  background: var(--card);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+.cu-minitab {
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-12);
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cu-minitab.on {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 500;
+}
+
+/* 周次范围 + 单双周胶囊 */
 .cu-rangerow {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.cu-rangelabel { font-size: var(--fs-14); color: var(--sub); }
-.cu-parityrow  { margin-top: 2px; }
-
-/* 周次/节次 chip 网格 */
-.cu-wkchips {
-  display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.cu-wkchip {
-  min-width: 32px;
-  padding: 5px 8px;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-chip);
-  background: transparent;
-  color: var(--sub);
-  font-size: var(--fs-13);
-  cursor: pointer;
-  transition: background .12s, color .12s, border-color .12s;
+.cu-num-inp {
+  width: 44px;
+  height: 30px;
   text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-14);
+  font-weight: 600;
+  padding: 0 2px;
+  outline: none;
 }
-.cu-wkchip.on {
+.cu-num-inp:focus { border-color: var(--accent); }
+
+.cu-parpills {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.cu-parpill {
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--sub);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.cu-parpill.on {
   background: var(--accent);
   color: #fff;
   border-color: var(--accent);
 }
 
-/* 色板 */
-.cu-palette { display: flex; flex-wrap: wrap; gap: 8px; }
-.cu-dot {
-  width: 26px;
+/* 手动选周快捷按钮 */
+.cu-wquick { display: flex; gap: 6px; margin-bottom: 6px; }
+.cu-qbtn {
+  flex: 1;
   height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--sub);
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.cu-qbtn:active { opacity: .7; }
+
+/* 单次事件周次步进器 */
+.cu-stepper { display: inline-flex; align-items: center; gap: 6px; }
+.cu-stepbtn {
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font-size: var(--fs-16);
+  line-height: 1;
+  cursor: pointer;
+}
+.cu-stepbtn:active { opacity: .7; }
+
+/* 颜色卡片 */
+.cu-colorcard {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cu-palette { display: flex; flex-wrap: wrap; gap: 7px; justify-content: flex-end; }
+.cu-dot {
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
-  transition: transform .12s, border-color .12s;
+  padding: 0;
+  transition: transform .12s, box-shadow .12s;
 }
 .cu-dot.on {
-  border-color: var(--accent);
-  transform: scale(1.2);
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px var(--accent);
 }

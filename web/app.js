@@ -24,8 +24,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '1.29';
-const APP_CODE = 89;
+const APP_VERSION = '1.30';
+const APP_CODE = 90;
 
 /* 两套运行环境共用这一份界面：
      NATIVE=false  手机浏览器 + 电脑上的 bridge.py（凭据用 Windows DPAPI 存在电脑）
@@ -1916,16 +1916,6 @@ function buildDayPage(date) {
     if (here && here.length) list.push({ p, courses: here });
   }
 
-  const box = document.createElement('div');
-  box.className = 'dayview';
-  if (!list.length) {
-    box.innerHTML = '<div class="empty" style="padding-top:48px">' +
-      '<div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M20 12.5A8 8 0 1 1 11.5 4"/><path d="M12 8v4.5l3 1.8"/></svg></div>' +
-      '<h2>' + (week < 1 ? '还没开学' : (week > total ? '学期已结束' : '这天没课')) + '</h2>' +
-      '<p>' + (week < 1 ? '开学日期设成 ' + ymd(startDate()) + '，可以在「我的」里改' : '') + '</p></div>';
-    return box;
-  }
-
   // 连续同课合并
   const merged = [];
   list.forEach((it) => {
@@ -1934,6 +1924,50 @@ function buildDayPage(date) {
     if (last && last.p + last.len === it.p && last.sig === sig) { last.len++; return; }
     merged.push({ p: it.p, len: 1, sig, courses: it.courses });
   });
+
+  // 追加当天的自定义课程与自定义事件
+  if (week >= 1 && week <= total) {
+    const pushCustom = (item, isCourse) => {
+      if (item.day !== dayIdx) return;
+      const ps = (item.periods || []).slice().sort((a, b) => a - b);
+      if (!ps.length) return;
+      let grp = [ps[0]];
+      const groups = [];
+      for (let i = 1; i < ps.length; i++) {
+        if (ps[i] === grp[grp.length - 1] + 1) grp.push(ps[i]);
+        else { groups.push(grp); grp = [ps[i]]; }
+      }
+      groups.push(grp);
+      groups.forEach((g) => {
+        if (g[0] >= units) return;
+        merged.push({
+          p: g[0],
+          len: g.length,
+          isCustom: true,
+          isCourse,
+          rawItem: item,
+          courses: [{
+            name: (item.emoji ? item.emoji + ' ' : '') + item.name,
+            room: item.room || '',
+            teacher: isCourse ? (item.teacher || '') : (item.note || ''),
+          }],
+        });
+      });
+    };
+    getCustomCourses().forEach((c) => { if ((c.weeks || []).includes(week)) pushCustom(c, true); });
+    getCustomEvents().forEach((c)  => { if (c.week === week) pushCustom(c, false); });
+    merged.sort((a, b) => a.p - b.p);
+  }
+
+  const box = document.createElement('div');
+  box.className = 'dayview';
+  if (!merged.length) {
+    box.innerHTML = '<div class="empty" style="padding-top:48px">' +
+      '<div class="empty-ico"><svg viewBox="0 0 24 24"><path d="M20 12.5A8 8 0 1 1 11.5 4"/><path d="M12 8v4.5l3 1.8"/></svg></div>' +
+      '<h2>' + (week < 1 ? '还没开学' : (week > total ? '学期已结束' : '这天没课')) + '</h2>' +
+      '<p>' + (week < 1 ? '开学日期设成 ' + ymd(startDate()) + '，可以在「我的」里改' : '') + '</p></div>';
+    return box;
+  }
 
   const nowMin = nowMinute();
   const isToday = ymd(date) === ymd(today0());
@@ -1948,19 +1982,27 @@ function buildDayPage(date) {
     const live = isToday && liveAt(tt, m.p, m.p + m.len, nowMin);
     const main = m.courses[0];
     const extra = m.courses.slice(1);
-    // 0.1.14 日视图接马卡龙：手动 > 自动 > 马卡龙哈希兜底；淡茶色走 c0~c7。
-    const tone = courseTone(main);
-    const dvCls = 'dv-card' + (tone.bg ? '' : ' ' + tone.cls) + (live ? ' live' : '');
-    const dvStyle = tone.bg
-      ? ('background:' + tone.bg + ';border-left-color:' + tone.bg + ';color:#262122')
-      : '';
+    let dvCls = 'dv-card';
+    let dvStyle = '';
+    if (m.isCustom) {
+      const bg = m.rawItem.color || MACARON[0];
+      dvCls += (m.isCourse ? ' cu-dv-course' : ' cu-dv-event') + (live ? ' live' : '');
+      dvStyle = 'background:' + bg + ';border-left-color:' + bg + ';color:#262122';
+    } else {
+      // 0.1.14 日视图接马卡龙：手动 > 自动 > 马卡龙哈希兜底；淡茶色走 c0~c7。
+      const tone = courseTone(main);
+      dvCls += (tone.bg ? '' : ' ' + tone.cls) + (live ? ' live' : '');
+      dvStyle = tone.bg
+        ? ('background:' + tone.bg + ';border-left-color:' + tone.bg + ';color:#262122')
+        : '';
+    }
     return '<div class="dv-item">' +
       '<div class="dv-time"><b>' + (startT || '—') + '</b><i>' + (endT || '') + '</i></div>' +
       '<div class="' + dvCls + '"' + (dvStyle ? ' style="' + dvStyle + '"' : '') + '>' +
         '<div class="dv-head"><span class="dv-name">' + esc(main.name) + '</span>' +
           '<span class="dv-period">' + periodsText(periods) + '</span></div>' +
         '<div class="dv-meta">' + esc(roomFull(main.room)) +
-          (main.teacher ? ' · ' + esc(main.teacher) : '') + '</div>' +
+          (main.teacher ? (main.room ? ' · ' : '') + esc(main.teacher) : '') + '</div>' +
         (extra.length ? '<div class="dv-meta">另：' + extra.map((c) => esc(c.name)).join('、') + '</div>' : '') +
       '</div></div>';
   }).join('');
@@ -1968,7 +2010,11 @@ function buildDayPage(date) {
   box.querySelectorAll('.dv-card').forEach((el, i) => {
     el.addEventListener('click', () => {
       const m = merged[i];
-      openCourseSheet(m.courses, dayIdx, m.p, m.len, week);
+      if (m.isCustom) {
+        openCustomSheet(dayIdx, m.p, week, m.rawItem);
+      } else {
+        openCourseSheet(m.courses, dayIdx, m.p, m.len, week);
+      }
     });
   });
   return box;
@@ -9423,8 +9469,14 @@ async function boot() {
  *   - 自定义事件（zt.customEvents）：单次，只在某一周
  *
  * 双击课表空白格 → openCustomSheet(day, period, week)
- * 点击自定义块   → openCustomSheet(day, period, week, existing)
+ * 单击自定义块   → openCustomSheet(day, period, week, existing)
  * ================================================================ */
+
+const CU_EMOJIS = [
+  '📚', '📖', '💻', '🧪', '📝', '🎨', '🎤', '🎵',
+  '🏃', '⚽', '🏀', '🏸', '🏊', '🧘', '🚴', '🎬',
+  '🍽️', '☕', '🏥', '📌', '⏰', '📅', '🎯', '✨',
+];
 
 /** 生成唯一 id */
 function customId(prefix) {
@@ -9441,100 +9493,214 @@ function saveCustomCourses(list) { store.set(KEY.customCourses, list); }
 /** 保存自定义事件列表 */
 function saveCustomEvents(list)  { store.set(KEY.customEvents, list); }
 
-/* ---------- 周次选择器 HTML ----------
- * 以 chip 形式列出 1~totalWeeks()，可多选。
- * selected: number[]  当前选中的周次
- */
-function weekChipsHtml(selected, containerId) {
+/* ---------- 星期选择器 HTML ---------- */
+function dayChipsHtml(selectedDay) {
+  return '<div class="cu-chipgrid cu-daygrid">' +
+    DAY_CN.map((cn, idx) =>
+      '<button type="button" class="cu-chip' + (idx === selectedDay ? ' on' : '') +
+      '" data-d="' + idx + '">' + cn + '</button>'
+    ).join('') +
+  '</div>';
+}
+
+/* ---------- 节次选择器 HTML ---------- */
+function periodChipsHtml(selected) {
+  const units = curTT().unitCount || 10;
+  const sel = new Set(selected || []);
+  let html = '<div class="cu-chipgrid cu-pgrid">';
+  for (let p = 0; p < units; p++) {
+    html += '<button type="button" class="cu-chip' + (sel.has(p) ? ' on' : '') +
+            '" data-p="' + p + '">' + (p + 1) + '</button>';
+  }
+  html += '</div>';
+  return html;
+}
+
+/* ---------- 周次选择器 HTML ---------- */
+function weekChipsHtml(selected) {
   const total = totalWeeks();
   const sel = new Set(selected || []);
-  let html = '<div class="cu-wkchips" id="' + containerId + '">';
+  let html = '<div class="cu-chipgrid cu-wgrid">';
   for (let w = 1; w <= total; w++) {
-    html += '<button type="button" class="cu-wkchip' + (sel.has(w) ? ' on' : '') +
+    html += '<button type="button" class="cu-chip' + (sel.has(w) ? ' on' : '') +
             '" data-w="' + w + '">' + w + '</button>';
   }
   html += '</div>';
   return html;
 }
 
-/* ---------- 节次选择器 HTML ----------
- * 一行数字 chip，1~unitCount，可多选（连续选定为一节课的 span）。
- * selected: number[]（0-based period 列表）
- */
-function periodChipsHtml(selected, containerId) {
-  const units = curTT().unitCount || 10;
-  const sel = new Set(selected || []);
-  let html = '<div class="cu-wkchips" id="' + containerId + '">';
-  for (let p = 0; p < units; p++) {
-    html += '<button type="button" class="cu-wkchip' + (sel.has(p) ? ' on' : '') +
-            '" data-p="' + p + '">第' + (p + 1) + '节</button>';
-  }
-  html += '</div>';
-  return html;
-}
-
-/* ---------- 色板 HTML ---------- */
-function colorPaletteHtml(curColor, roleId) {
-  const colors = MACARON.concat(['#b2b2b2', '#ffffff']);
-  return '<div class="cu-palette" id="' + roleId + '">' +
-    colors.map((h) =>
-      '<button type="button" class="cu-dot' + (curColor === h ? ' on' : '') +
-      '" data-c="' + h + '" style="background:' + h + '"></button>'
+/* ---------- Emoji 选择面板 HTML ---------- */
+function emojiPickerHtml(curEmoji) {
+  return '<div class="cu-emojipick" id="cuEmojiPanel" hidden>' +
+    '<button type="button" class="cu-emojibtn cu-emojinone' + (!curEmoji ? ' on' : '') +
+      '" data-emoji="">无</button>' +
+    CU_EMOJIS.map((em) =>
+      '<button type="button" class="cu-emojibtn' + (curEmoji === em ? ' on' : '') +
+      '" data-emoji="' + em + '">' + em + '</button>'
     ).join('') +
   '</div>';
 }
 
-/* ---------- 建立弹层内事件代理 ----------
- * chip 多选（周次/节次）和色板选色都在这里响应。
- */
+/* ---------- 色板 HTML ---------- */
+function colorPaletteHtml(curColor) {
+  const colors = MACARON.concat(['#d8dce3']);
+  return '<div class="cu-palette" id="cu-palette">' +
+    colors.map((h) =>
+      '<button type="button" class="cu-dot' + (curColor === h ? ' on' : '') +
+      '" data-c="' + h + '" style="background:' + h + '" aria-label="' + h + '"></button>'
+    ).join('') +
+  '</div>';
+}
+
+/* ---------- 实时刷新表单副标题（周X · 第X-Y节 时间） ---------- */
+function updateCustomSub(form) {
+  if (!form) return;
+  const sub = form.querySelector('#cuSub');
+  if (!sub) return;
+  const dBtn = form.querySelector('.cu-chip[data-d].on');
+  const day = dBtn ? parseInt(dBtn.dataset.d) : 0;
+  const periods = [...form.querySelectorAll('.cu-chip[data-p].on')]
+    .map((b) => parseInt(b.dataset.p)).sort((a, b) => a - b);
+  const tt = times();
+  let timeStr = '';
+  if (periods.length) {
+    const p0 = periods[0];
+    const p1 = periods[periods.length - 1];
+    const t1 = tt[p0] && tt[p0][0];
+    const t2 = tt[p1] && tt[p1][1];
+    timeStr = ' · ' + periodsText(periods) + (t1 ? '（' + t1 + (t2 ? ' - ' + t2 : '') + '）' : '');
+  } else {
+    timeStr = ' · 请选择节次';
+  }
+  sub.textContent = '周' + (DAY_CN[day] || '一') + timeStr;
+}
+
+/* ---------- 建立弹层内事件代理（只绑定一次，绝不叠加） ---------- */
 function bindCustomSheetEvents(sheetBody) {
+  if (sheetBody.dataset.cuBound) return;
+  sheetBody.dataset.cuBound = '1';
+
   sheetBody.addEventListener('click', (e) => {
-    // 周次 chip 多选
-    const wkChip = e.target.closest('.cu-wkchip[data-w]');
-    if (wkChip) {
-      wkChip.classList.toggle('on');
+    const form = e.target.closest('[data-cu-form]');
+    if (!form) return;
+
+    // 1. 星期单选
+    const dChip = e.target.closest('.cu-chip[data-d]');
+    if (dChip) {
+      form.querySelectorAll('.cu-chip[data-d]').forEach((c) => c.classList.remove('on'));
+      dChip.classList.add('on');
+      updateCustomSub(form);
       return;
     }
-    // 节次 chip 多选
-    const pChip = e.target.closest('.cu-wkchip[data-p]');
+
+    // 2. 节次多选
+    const pChip = e.target.closest('.cu-chip[data-p]');
     if (pChip) {
       pChip.classList.toggle('on');
+      updateCustomSub(form);
       return;
     }
-    // 色板
+
+    // 3. 周次多选
+    const wChip = e.target.closest('.cu-chip[data-w]');
+    if (wChip) {
+      wChip.classList.toggle('on');
+      return;
+    }
+
+    // 4. 周次快捷按钮（全选/单周/双周/清空）
+    const wAct = e.target.closest('[data-wact]');
+    if (wAct) {
+      const act = wAct.dataset.wact;
+      form.querySelectorAll('.cu-chip[data-w]').forEach((c) => {
+        const w = parseInt(c.dataset.w);
+        if (act === 'all')  c.classList.add('on');
+        if (act === 'none') c.classList.remove('on');
+        if (act === 'odd')  c.classList.toggle('on', w % 2 === 1);
+        if (act === 'even') c.classList.toggle('on', w % 2 === 0);
+      });
+      return;
+    }
+
+    // 5. Emoji 开关按钮
+    const emTog = e.target.closest('#cuEmojiBtn');
+    if (emTog) {
+      const panel = form.querySelector('#cuEmojiPanel');
+      if (panel) panel.hidden = !panel.hidden;
+      return;
+    }
+
+    // 6. Emoji 选项点击
+    const emOpt = e.target.closest('.cu-emojibtn[data-emoji]');
+    if (emOpt) {
+      const val = emOpt.dataset.emoji || '';
+      const hiddenInp = form.querySelector('#cu-emoji');
+      const trigBtn   = form.querySelector('#cuEmojiBtn');
+      const panel     = form.querySelector('#cuEmojiPanel');
+      if (hiddenInp) hiddenInp.value = val;
+      if (trigBtn) {
+        trigBtn.textContent = val || '😀';
+        trigBtn.classList.toggle('is-empty', !val);
+      }
+      form.querySelectorAll('.cu-emojibtn').forEach((b) =>
+        b.classList.toggle('on', (b.dataset.emoji || '') === val));
+      if (panel) panel.hidden = true;
+      return;
+    }
+
+    // 7. 色板选色
     const dot = e.target.closest('.cu-dot[data-c]');
     if (dot) {
-      const palette = dot.closest('.cu-palette');
-      if (palette) palette.querySelectorAll('.cu-dot').forEach((d) => d.classList.remove('on'));
+      form.querySelectorAll('.cu-dot').forEach((d) => d.classList.remove('on'));
       dot.classList.add('on');
       return;
     }
-    // 课程/事件类型切换 chip
-    const typChip = e.target.closest('.cu-typchip[data-type]');
-    if (typChip) {
-      const container = typChip.closest('[data-cu-form]');
-      if (!container) return;
-      container.querySelectorAll('.cu-typchip').forEach((c) => c.classList.remove('on'));
-      typChip.classList.add('on');
-      const isCourse = typChip.dataset.type === 'course';
-      const courseOnly = container.querySelectorAll('.cu-course-only');
-      const eventOnly  = container.querySelectorAll('.cu-event-only');
-      courseOnly.forEach((el) => { el.style.display = isCourse ? '' : 'none'; });
-      eventOnly.forEach((el)  => { el.style.display = isCourse ? 'none' : ''; });
+
+    // 8. 课程 / 事件类型切换
+    const typBtn = e.target.closest('[data-cu-type]');
+    if (typBtn) {
+      const isCourse = typBtn.dataset.cuType === 'course';
+      form.querySelectorAll('[data-cu-type]').forEach((b) =>
+        b.classList.toggle('on', b === typBtn));
+      form.querySelectorAll('.cu-course-only').forEach((el) => {
+        el.style.display = isCourse ? '' : 'none';
+      });
+      form.querySelectorAll('.cu-event-only').forEach((el) => {
+        el.style.display = isCourse ? 'none' : '';
+      });
       return;
     }
-    // 「持续几周」/ 「指定周次」模式切换
-    const durChip = e.target.closest('.cu-durchip[data-dur]');
-    if (durChip) {
-      const form = durChip.closest('[data-cu-form]');
-      if (!form) return;
-      form.querySelectorAll('.cu-durchip').forEach((c) => c.classList.remove('on'));
-      durChip.classList.add('on');
-      const isRange = durChip.dataset.dur === 'range';
-      const durationRow = form.querySelector('.cu-dur-row');
-      const specificRow = form.querySelector('.cu-spec-row');
-      if (durationRow) durationRow.style.display = isRange ? '' : 'none';
-      if (specificRow) specificRow.style.display = isRange ? 'none' : '';
+
+    // 9. 周次模式切换（按范围 / 指定周次）
+    const durBtn = e.target.closest('[data-cu-dur]');
+    if (durBtn) {
+      const isRange = durBtn.dataset.cuDur === 'range';
+      form.querySelectorAll('[data-cu-dur]').forEach((b) =>
+        b.classList.toggle('on', b === durBtn));
+      const rangeBox = form.querySelector('.cu-dur-row');
+      const specBox  = form.querySelector('.cu-spec-row');
+      if (rangeBox) rangeBox.style.display = isRange ? '' : 'none';
+      if (specBox)  specBox.style.display  = isRange ? 'none' : '';
+      return;
+    }
+
+    // 10. 单双周胶囊（每周 / 单周 / 双周）
+    const parBtn = e.target.closest('[data-cu-par]');
+    if (parBtn) {
+      form.querySelectorAll('[data-cu-par]').forEach((b) =>
+        b.classList.toggle('on', b === parBtn));
+      return;
+    }
+
+    // 11. 步进按钮（单次事件周次 - / +）
+    const stepBtn = e.target.closest('[data-wk-step]');
+    if (stepBtn) {
+      const inp = form.querySelector('#cu-ev-week');
+      if (!inp) return;
+      const tw = totalWeeks();
+      const cur = parseInt(inp.value) || 1;
+      const next = Math.min(tw, Math.max(1, cur + parseInt(stepBtn.dataset.wkStep)));
+      inp.value = String(next);
       return;
     }
   });
@@ -9545,209 +9711,223 @@ function collectCustomForm(sheetBody) {
   const form = sheetBody.querySelector('[data-cu-form]');
   if (!form) return null;
 
-  const typeChip = form.querySelector('.cu-typchip.on');
-  const type = typeChip ? typeChip.dataset.type : 'event';
+  const typeBtn = form.querySelector('[data-cu-type].on');
+  const type = typeBtn ? typeBtn.dataset.cuType : 'event';
 
-  const name  = (form.querySelector('#cu-name')  || {}).value  || '';
-  const room  = (form.querySelector('#cu-room')  || {}).value  || '';
+  const name    = (form.querySelector('#cu-name')    || {}).value || '';
+  const room    = (form.querySelector('#cu-room')    || {}).value || '';
   const teacher = (form.querySelector('#cu-teacher') || {}).value || '';
-  const note  = (form.querySelector('#cu-note')  || {}).value  || '';
-  const emoji = (form.querySelector('#cu-emoji') || {}).value  || '';
+  const note    = (form.querySelector('#cu-note')    || {}).value || '';
+  const emoji   = (form.querySelector('#cu-emoji')   || {}).value || '';
 
-  // 节次（0-based）
-  const selPeriods = [...form.querySelectorAll('.cu-wkchip[data-p].on')]
+  const dayBtn  = form.querySelector('.cu-chip[data-d].on');
+  const day     = dayBtn ? parseInt(dayBtn.dataset.d) : 0;
+
+  const selPeriods = [...form.querySelectorAll('.cu-chip[data-p].on')]
     .map((b) => parseInt(b.dataset.p)).sort((a, b) => a - b);
 
-  // 色板
   const colorDot = form.querySelector('.cu-palette .cu-dot.on');
   const color = colorDot ? colorDot.dataset.c : MACARON[0];
 
-  if (!name.trim()) return null;    // 名称必填
+  if (!name.trim()) return null;
 
   if (type === 'course') {
-    // 周次：先判断模式
-    const durChip = form.querySelector('.cu-durchip.on');
-    const mode = durChip ? durChip.dataset.dur : 'range';
+    const durBtn = form.querySelector('[data-cu-dur].on');
+    const mode = durBtn ? durBtn.dataset.cuDur : 'range';
     let weeks = [];
     if (mode === 'range') {
       const fromEl = form.querySelector('#cu-wk-from');
       const toEl   = form.querySelector('#cu-wk-to');
-      const parity = (form.querySelector('#cu-parity') || {}).value || 'all';
+      const parBtn = form.querySelector('[data-cu-par].on');
+      const parity = parBtn ? parBtn.dataset.cuPar : 'all';
       let from = parseInt((fromEl || {}).value) || 1;
       let to   = parseInt((toEl   || {}).value) || totalWeeks();
       if (from > to) [from, to] = [to, from];
+      from = Math.max(1, from);
+      to   = Math.min(totalWeeks(), to);
       for (let w = from; w <= to; w++) {
         if (parity === 'odd'  && w % 2 === 0) continue;
         if (parity === 'even' && w % 2 === 1) continue;
         weeks.push(w);
       }
     } else {
-      weeks = [...form.querySelectorAll('.cu-wkchip[data-w].on')]
+      weeks = [...form.querySelectorAll('.cu-chip[data-w].on')]
         .map((b) => parseInt(b.dataset.w)).sort((a, b) => a - b);
     }
     if (!weeks.length) weeks = [currentWeek()];
-    return { type: 'course', name: name.trim(), room, teacher, emoji, color, weeks, periods: selPeriods };
+    return { type: 'course', name: name.trim(), room: room.trim(), teacher: teacher.trim(), emoji, color, day, weeks, periods: selPeriods };
   } else {
-    // 单次事件：只在某一周
-    const wkEl  = form.querySelector('#cu-ev-week');
-    const week  = parseInt((wkEl || {}).value) || currentWeek();
-    return { type: 'event', name: name.trim(), note, emoji, color, week, periods: selPeriods };
+    const wkEl = form.querySelector('#cu-ev-week');
+    const week = Math.min(totalWeeks(), Math.max(1, parseInt((wkEl || {}).value) || currentWeek()));
+    return { type: 'event', name: name.trim(), note: note.trim(), emoji, color, day, week, periods: selPeriods };
   }
 }
 
 /* ---------- 主弹层函数 ---------- */
-/**
- * @param {number} day     0=周一 … 6=周日
- * @param {number} period  0-based 节次（双击的起始格）
- * @param {number} week    当前周
- * @param {object|null} existing  编辑已有条目时传入原始对象
- */
 function openCustomSheet(day, period, week, existing) {
   const isEdit   = !!existing;
-  const isCourse = isEdit ? existing.type === 'course' : true;  // 默认课程模式
+  const isCourse = isEdit ? existing.type === 'course' : true;
   const tw = totalWeeks();
+  const curDay = isEdit && existing.day != null ? existing.day : day;
 
-  // 节次默认：双击的格子，或已有的节次
   const defPeriods = isEdit
-    ? (existing.periods || [existing.period].filter((x) => x != null))
+    ? (existing.periods && existing.periods.length ? existing.periods : [period])
     : [period];
 
-  // 周次默认（课程模式）
   const defWeeks = isEdit && isCourse
-    ? (existing.weeks || [week])
+    ? (existing.weeks && existing.weeks.length ? existing.weeks : [week])
     : [week];
 
-  // 周次范围默认
-  const defFrom  = defWeeks.length ? Math.min(...defWeeks) : week;
-  const defTo    = defWeeks.length ? Math.max(...defWeeks) : week;
+  const defFrom = Math.min(...defWeeks);
+  const defTo   = Math.max(...defWeeks);
 
-  // 判断是否是奇偶模式（已有条目）
   let defParity = 'all';
-  if (isEdit && isCourse && existing.weeks && existing.weeks.length > 1) {
-    const all = existing.weeks.every((w) => w % 2 === 1);
-    const eve = existing.weeks.every((w) => w % 2 === 0);
-    if (all) defParity = 'odd';
-    else if (eve) defParity = 'even';
+  if (isEdit && isCourse && defWeeks.length > 1) {
+    if (defWeeks.every((w) => w % 2 === 1)) defParity = 'odd';
+    else if (defWeeks.every((w) => w % 2 === 0)) defParity = 'even';
   }
 
-  // 默认模式：编辑时若周次列表不连续则用「指定周次」，否则用「起止+奇偶」
   let defDurMode = 'range';
-  if (isEdit && isCourse && existing.weeks) {
-    const sorted = [...existing.weeks].sort((a, b) => a - b);
-    // 判断连续性（考虑单/双周）
+  if (isEdit && isCourse && defWeeks.length > 1) {
+    const sorted = [...defWeeks].sort((a, b) => a - b);
     const diffs = sorted.slice(1).map((w, i) => w - sorted[i]);
     const stepVal = diffs[0] || 1;
-    const irregular = diffs.some((d) => d !== stepVal) || (stepVal !== 1 && stepVal !== 2);
-    if (irregular) defDurMode = 'specific';
+    if (diffs.some((d) => d !== stepVal) || (stepVal !== 1 && stepVal !== 2)) {
+      defDurMode = 'specific';
+    }
   }
 
   const isEv = !isCourse;
+  const curEmoji = (existing && existing.emoji) || '';
 
   $('sheetBody').innerHTML =
-    '<div data-cu-form="1">' +
-    // ---- 类型切换 chip
-    '<div class="cu-typrow">' +
-      '<button type="button" class="cu-typchip' + (!isEv ? ' on' : '') + '" data-type="course">📚 自定义课程</button>' +
-      '<button type="button" class="cu-typchip' +  (isEv ? ' on' : '') + '" data-type="event">📌 临时事件</button>' +
-    '</div>' +
+    '<div class="cu-form" data-cu-form="1">' +
+      '<div class="sh-title">' + (isEdit ? '编辑日程' : '新建日程') + '</div>' +
+      '<div class="sh-sub" id="cuSub"></div>' +
 
-    // ---- 通用字段
-    '<div class="cu-fields">' +
-      '<label class="cu-label">名称 <span class="cu-req">*</span></label>' +
-      '<div class="cu-nameline">' +
-        '<input class="cu-emoji-inp" id="cu-emoji" type="text" maxlength="2" placeholder="🏃" value="' +
-          escAttr((existing && existing.emoji) || '') + '">' +
-        '<input class="cu-inp" id="cu-name" type="text" maxlength="30" placeholder="课名 / 事件名称" value="' +
-          escAttr((existing && existing.name) || '') + '">' +
+      // 类型分段切换
+      '<div class="seg flat cu-seg">' +
+        '<button type="button" class="seg-btn' + (!isEv ? ' on' : '') + '" data-cu-type="course">自定义课程</button>' +
+        '<button type="button" class="seg-btn' +  (isEv ? ' on' : '') + '" data-cu-type="event">临时事件</button>' +
       '</div>' +
 
-      // 课程专属字段
-      '<div class="cu-course-only"' + (isEv ? ' style="display:none"' : '') + '>' +
-        '<label class="cu-label">地点</label>' +
-        '<input class="cu-inp" id="cu-room" type="text" maxlength="30" placeholder="如：综合楼 303" value="' +
-          escAttr((existing && existing.room) || '') + '">' +
-        '<label class="cu-label">老师</label>' +
-        '<input class="cu-inp" id="cu-teacher" type="text" maxlength="20" placeholder="选填" value="' +
-          escAttr((existing && existing.teacher) || '') + '">' +
-      '</div>' +
-
-      // 事件专属字段
-      '<div class="cu-event-only"' + (!isEv ? ' style="display:none"' : '') + '>' +
-        '<label class="cu-label">备注</label>' +
-        '<input class="cu-inp" id="cu-note" type="text" maxlength="60" placeholder="选填" value="' +
-          escAttr((existing && existing.note) || '') + '">' +
-      '</div>' +
-    '</div>' +
-
-    // ---- 节次
-    '<div class="cu-section">' +
-      '<div class="cu-seclab">上课节次</div>' +
-      periodChipsHtml(defPeriods, 'cu-periods') +
-    '</div>' +
-
-    // ---- 周次（课程）
-    '<div class="cu-section cu-course-only"' + (isEv ? ' style="display:none"' : '') + '>' +
-      '<div class="cu-seclab">上课周次</div>' +
-      '<div class="cu-durrow">' +
-        '<button type="button" class="cu-durchip' + (defDurMode === 'range' ? ' on' : '') + '" data-dur="range">起止范围</button>' +
-        '<button type="button" class="cu-durchip' + (defDurMode === 'specific' ? ' on' : '') + '" data-dur="specific">指定周次</button>' +
-      '</div>' +
-      // 起止范围模式
-      '<div class="cu-dur-row"' + (defDurMode !== 'range' ? ' style="display:none"' : '') + '>' +
-        '<div class="cu-rangerow">' +
-          '<span class="cu-rangelabel">第</span>' +
-          '<input class="cu-num-inp" id="cu-wk-from" type="number" min="1" max="' + tw + '" value="' + defFrom + '">' +
-          '<span class="cu-rangelabel">周 到 第</span>' +
-          '<input class="cu-num-inp" id="cu-wk-to" type="number" min="1" max="' + tw + '" value="' + defTo + '">' +
-          '<span class="cu-rangelabel">周</span>' +
+      // 卡片 1：基本内容
+      '<div class="cu-card">' +
+        '<div class="cu-nameline">' +
+          '<button type="button" class="cu-emojitrig' + (!curEmoji ? ' is-empty' : '') + '" id="cuEmojiBtn" title="选择图标">' +
+            (curEmoji || '😀') +
+          '</button>' +
+          '<input type="hidden" id="cu-emoji" value="' + escAttr(curEmoji) + '">' +
+          '<input class="cu-inp" id="cu-name" type="text" maxlength="30" placeholder="输入课程或事件名称（必填）" value="' +
+            escAttr((existing && existing.name) || '') + '">' +
         '</div>' +
-        '<div class="cu-rangerow cu-parityrow">' +
-          '<select class="cu-sel" id="cu-parity">' +
-            '<option value="all"' + (defParity === 'all'  ? ' selected' : '') + '>每周</option>' +
-            '<option value="odd"' + (defParity === 'odd'  ? ' selected' : '') + '>单周</option>' +
-            '<option value="even"'+ (defParity === 'even' ? ' selected' : '') + '>双周</option>' +
-          '</select>' +
+        emojiPickerHtml(curEmoji) +
+
+        '<div class="cu-course-only cu-row2"' + (isEv ? ' style="display:none"' : '') + '>' +
+          '<div class="cu-col">' +
+            '<label class="cu-lab">地点</label>' +
+            '<input class="cu-inp" id="cu-room" type="text" maxlength="30" placeholder="如：综合楼 303" value="' +
+              escAttr((existing && existing.room) || '') + '">' +
+          '</div>' +
+          '<div class="cu-col">' +
+            '<label class="cu-lab">老师</label>' +
+            '<input class="cu-inp" id="cu-teacher" type="text" maxlength="20" placeholder="选填" value="' +
+              escAttr((existing && existing.teacher) || '') + '">' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="cu-event-only cu-noterow"' + (!isEv ? ' style="display:none"' : '') + '>' +
+          '<label class="cu-lab">备注</label>' +
+          '<input class="cu-inp" id="cu-note" type="text" maxlength="60" placeholder="选填，如地点或携带物品" value="' +
+            escAttr((existing && existing.note) || '') + '">' +
         '</div>' +
       '</div>' +
-      // 指定周次模式
-      '<div class="cu-spec-row"' + (defDurMode !== 'specific' ? ' style="display:none"' : '') + '>' +
-        weekChipsHtml(defWeeks, 'cu-weeks') +
+
+      // 卡片 2：时间安排
+      '<div class="cu-card">' +
+        '<div class="cu-block">' +
+          '<div class="cu-lab">星期</div>' +
+          dayChipsHtml(curDay) +
+        '</div>' +
+        '<div class="cu-block">' +
+          '<div class="cu-lab">节次（可多选连堂）</div>' +
+          periodChipsHtml(defPeriods) +
+        '</div>' +
+
+        // 课程周次
+        '<div class="cu-block cu-course-only"' + (isEv ? ' style="display:none"' : '') + '>' +
+          '<div class="cu-labrow">' +
+            '<span class="cu-lab">周次</span>' +
+            '<div class="cu-minitabs">' +
+              '<button type="button" class="cu-minitab' + (defDurMode === 'range' ? ' on' : '') + '" data-cu-dur="range">起止范围</button>' +
+              '<button type="button" class="cu-minitab' + (defDurMode === 'specific' ? ' on' : '') + '" data-cu-dur="specific">手动选周</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="cu-dur-row"' + (defDurMode !== 'range' ? ' style="display:none"' : '') + '>' +
+            '<div class="cu-rangerow">' +
+              '<span class="cu-txt">第</span>' +
+              '<input class="cu-num-inp" id="cu-wk-from" type="number" min="1" max="' + tw + '" value="' + defFrom + '">' +
+              '<span class="cu-txt">~</span>' +
+              '<input class="cu-num-inp" id="cu-wk-to" type="number" min="1" max="' + tw + '" value="' + defTo + '">' +
+              '<span class="cu-txt">周</span>' +
+              '<div class="cu-parpills">' +
+                '<button type="button" class="cu-parpill' + (defParity === 'all'  ? ' on' : '') + '" data-cu-par="all">每周</button>' +
+                '<button type="button" class="cu-parpill' + (defParity === 'odd'  ? ' on' : '') + '" data-cu-par="odd">单周</button>' +
+                '<button type="button" class="cu-parpill' + (defParity === 'even' ? ' on' : '') + '" data-cu-par="even">双周</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="cu-spec-row"' + (defDurMode !== 'specific' ? ' style="display:none"' : '') + '>' +
+            '<div class="cu-wquick">' +
+              '<button type="button" class="cu-qbtn" data-wact="all">全选</button>' +
+              '<button type="button" class="cu-qbtn" data-wact="odd">单周</button>' +
+              '<button type="button" class="cu-qbtn" data-wact="even">双周</button>' +
+              '<button type="button" class="cu-qbtn" data-wact="none">清空</button>' +
+            '</div>' +
+            weekChipsHtml(defWeeks) +
+          '</div>' +
+        '</div>' +
+
+        // 事件周次
+        '<div class="cu-block cu-event-only"' + (!isEv ? ' style="display:none"' : '') + '>' +
+          '<div class="cu-labrow">' +
+            '<span class="cu-lab">所在周次</span>' +
+            '<div class="cu-stepper">' +
+              '<button type="button" class="cu-stepbtn" data-wk-step="-1">−</button>' +
+              '<span class="cu-txt">第</span>' +
+              '<input class="cu-num-inp" id="cu-ev-week" type="number" min="1" max="' + tw + '" value="' +
+                ((isEdit && existing.week) || week) + '">' +
+              '<span class="cu-txt">周</span>' +
+              '<button type="button" class="cu-stepbtn" data-wk-step="1">+</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
       '</div>' +
-    '</div>' +
 
-    // ---- 周次（事件：单选，显示为下拉）
-    '<div class="cu-section cu-event-only"' + (!isEv ? ' style="display:none"' : '') + '>' +
-      '<div class="cu-seclab">在哪一周</div>' +
-      '<div class="cu-rangerow">' +
-        '<span class="cu-rangelabel">第</span>' +
-        '<input class="cu-num-inp" id="cu-ev-week" type="number" min="1" max="' + tw + '" value="' +
-          ((isEdit && existing.week) || week) + '">' +
-        '<span class="cu-rangelabel">周</span>' +
+      // 卡片 3：颜色
+      '<div class="cu-card cu-colorcard">' +
+        '<span class="cu-lab" style="margin:0">颜色</span>' +
+        colorPaletteHtml((existing && existing.color) || MACARON[0]) +
       '</div>' +
-    '</div>' +
 
-    // ---- 色板
-    '<div class="cu-section">' +
-      '<div class="cu-seclab">颜色</div>' +
-      colorPaletteHtml((existing && existing.color) || MACARON[0], 'cu-palette') +
-    '</div>' +
-
-    // ---- 操作按钮
-    '<div class="sheetbtns">' +
-      (isEdit
-        ? '<button class="btn danger" id="cuDel">删除</button>'
-        : '<button class="btn" id="cuCancel">取消</button>') +
-      '<button class="btn primary" id="cuSave">保存</button>' +
-    '</div>' +
+      // 操作按钮
+      '<div class="sheetbtns">' +
+        (isEdit
+          ? '<button type="button" class="btn danger" id="cuDel">删除</button>'
+          : '<button type="button" class="btn" id="cuCancel">取消</button>') +
+        '<button type="button" class="btn primary" id="cuSave">保存</button>' +
+      '</div>' +
     '</div>';
 
   $('sheetMask').hidden = false;
   bindCustomSheetEvents($('sheetBody'));
+  updateCustomSub($('sheetBody').querySelector('[data-cu-form]'));
 
   // 保存
   $('cuSave').addEventListener('click', () => {
     const data = collectCustomForm($('sheetBody'));
     if (!data) { toast('请填写名称'); return; }
+    if (!data.periods.length) { toast('请至少选择一节'); return; }
 
     if (data.type === 'course') {
       let list = getCustomCourses();
@@ -9762,13 +9942,17 @@ function openCustomSheet(day, period, week, existing) {
         teacher:   data.teacher,
         emoji:     data.emoji,
         color:     data.color,
-        day:       day,
-        periods:   data.periods.length ? data.periods : [period],
+        day:       data.day,
+        periods:   data.periods,
         weeks:     data.weeks,
         createdAt: (isEdit && existing.createdAt) || Date.now(),
         updatedAt: Date.now(),
       });
       saveCustomCourses(list);
+      // 如果原来是事件改成课程，从事件表移出
+      if (isEdit && existing.type === 'event' && existing.id) {
+        saveCustomEvents(getCustomEvents().filter((c) => c.id !== existing.id));
+      }
     } else {
       let list = getCustomEvents();
       if (isEdit && existing.id) {
@@ -9781,13 +9965,17 @@ function openCustomSheet(day, period, week, existing) {
         note:      data.note,
         emoji:     data.emoji,
         color:     data.color,
-        day:       day,
-        periods:   data.periods.length ? data.periods : [period],
+        day:       data.day,
+        periods:   data.periods,
         week:      data.week,
         createdAt: (isEdit && existing.createdAt) || Date.now(),
         updatedAt: Date.now(),
       });
       saveCustomEvents(list);
+      // 如果原来是课程改成事件，从课程表移出
+      if (isEdit && existing.type === 'course' && existing.id) {
+        saveCustomCourses(getCustomCourses().filter((c) => c.id !== existing.id));
+      }
     }
 
     closeSheet();
@@ -9795,28 +9983,36 @@ function openCustomSheet(day, period, week, existing) {
     toast(isEdit ? '已更新' : '已添加');
   });
 
-  // 取消
   if ($('cuCancel')) $('cuCancel').addEventListener('click', closeSheet);
 
-  // 删除
+  // 内联二次确认删除，不破坏当前弹层
   if ($('cuDel')) {
-    $('cuDel').addEventListener('click', async () => {
-      const yes = await askConfirm('删除这条记录', existing.name, '删除');
-      if (!yes) return;
+    let armed = false;
+    let timer = null;
+    $('cuDel').addEventListener('click', () => {
+      if (!armed) {
+        armed = true;
+        $('cuDel').textContent = '确认删除？';
+        timer = setTimeout(() => {
+          armed = false;
+          if ($('cuDel')) $('cuDel').textContent = '删除';
+        }, 3000);
+        return;
+      }
+      clearTimeout(timer);
       if (existing.type === 'course') {
         saveCustomCourses(getCustomCourses().filter((c) => c.id !== existing.id));
       } else {
         saveCustomEvents(getCustomEvents().filter((c) => c.id !== existing.id));
       }
+      closeSheet();
       renderSchedule();
       toast('已删除');
     });
   }
 }
 
-/* ---------- 在 buildWeekGrid 结果里追加自定义块 ----------
- * 在 renderSchedule → buildWeekGrid 返回 grid 后调用。
- */
+/* ---------- 在 buildWeekGrid 结果里追加自定义块 ---------- */
 function appendCustomBlocks(grid, week, cols) {
   const units = curTT().unitCount || 10;
   const frag  = document.createDocumentFragment();
@@ -9828,7 +10024,6 @@ function appendCustomBlocks(grid, week, cols) {
     const periods = (item.periods || []).slice().sort((a, b) => a - b);
     if (!periods.length) return;
 
-    // 合并连续节次为一个块（允许不连续时拆成多块）
     let groups = [];
     let cur = [periods[0]];
     for (let i = 1; i < periods.length; i++) {
@@ -9852,14 +10047,17 @@ function appendCustomBlocks(grid, week, cols) {
 
       const label = (item.emoji ? item.emoji + ' ' : '') + esc(item.name);
       let foot = '';
-      if (item.room) foot += '<div class="br">@' + esc(item.room) + '</div>';
+      if (item.room)    foot += '<div class="br">@' + esc(item.room) + '</div>';
       if (item.teacher) foot += '<div class="bt">' + esc(item.teacher) + '</div>';
+      if (!isCourse && item.note) foot += '<div class="bt">' + esc(item.note) + '</div>';
       blk.innerHTML = '<div class="bn">' + label + '</div>' + foot;
 
+      // 单击直接编辑；拦截 dblclick 避免冒泡触发新建
       blk.addEventListener('click', (e) => {
         e.stopPropagation();
         openCustomSheet(item.day, startP, week, item);
       });
+      blk.addEventListener('dblclick', (e) => e.stopPropagation());
       frag.appendChild(blk);
     });
   }
@@ -9874,17 +10072,14 @@ function appendCustomBlocks(grid, week, cols) {
   grid.appendChild(frag);
 }
 
-/* ---------- 双击空白格触发 ----------
- * 挂在 wkTrack 上，委托到 .g-cell。
- * 节次和星期几从 g-cell 的 gridRow/gridColumn 读。
- */
+/* ---------- 双击空白格触发 ---------- */
 (function bindCustomDblTap() {
-  // wkTrack 还没渲染，用事件委托挂到 document 上，限定在 #page-schedule 范围内
   document.addEventListener('dblclick', (e) => {
     if (CUR_PAGE !== 'schedule') return;
+    if (e.target && e.target.closest && e.target.closest('.g-block')) return;
     const cell = e.target && e.target.closest ? e.target.closest('.g-cell') : null;
     if (!cell) return;
-    // 计算 day / period（从 inline style 读；gridColumn 是 1-based）
+
     const colStyle = parseInt(cell.style.gridColumn) || 0;
     const rowStyle = parseInt(cell.style.gridRow) || 0;
     if (!colStyle || !rowStyle) return;
@@ -9894,7 +10089,7 @@ function appendCustomBlocks(grid, week, cols) {
     const days = parseInt(grid.style.getPropertyValue('--days')) || 7;
     const cols = visibleDays().slice(0, days);
     const day    = cols[colStyle - 1];
-    const period = rowStyle - 2;   // gridRow 第 2 行 = period 0
+    const period = rowStyle - 2;
 
     if (day == null || period < 0) return;
     const week = CFG.week || currentWeek();

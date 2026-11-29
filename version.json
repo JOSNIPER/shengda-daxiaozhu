@@ -1,19 +1,18 @@
 {
   "name": "达小助",
-  "version": "1.29",
-  "code": 89,
+  "version": "1.30",
+  "code": 90,
   "date": "2026-11-29",
-  "size": 563600,
-  "sha256": "2967e8e948eb6726c5fdf1b1cff4e864e9118a0dde5aba5317cc69726411f2fb",
-  "apk": "https://github.com/JOSNIPER/shengda-daxiaozhu/releases/download/v1.29/daxiaozhu-1.29.apk",
+  "size": 567696,
+  "sha256": "d60cbc2a61bf252041769cdc377ab28f91007cb66480b7aed7a76f7acd4d3a08",
+  "apk": "https://github.com/JOSNIPER/shengda-daxiaozhu/releases/download/v1.30/daxiaozhu-1.30.apk",
   "apk_cn": "",
   "page": "https://JOSNIPER.github.io/shengda-daxiaozhu/",
   "notes": [
-    "课表支持双击空白格子新增「自定义课程」或「临时事件」，自定义条目会渲染在当周对应位置",
-    "自定义课程可选择上课节次、起止周范围（支持单周/双周）或手动逐一指定周次，以及地点、老师、个性化 emoji 和马卡龙颜色",
-    "临时事件支持指定在哪一周、备注说明、emoji 与颜色",
-    "点击已有的自定义块可进入编辑模式，支持修改或一键删除",
-    "课程块左侧加蓝实线、事件块加虚线框，与普通课程视觉区分"
+    "修复自定义课程/事件第二次打开编辑时周次、节次和类型切换失效的问题，点击已有自定义块即可直接编辑",
+    "重构「新建/编辑日程」弹层为卡片化分组布局，支持修改星期与节次并实时显示对应上下课时间",
+    "新增内置常用 Emoji 图标选择器（24 个校园与生活图标一键点选或清除），不再需要手动输入符号",
+    "日视图同步支持渲染自定义课程与临时事件，并支持单击编辑与内联二次确认删除"
   ],
   "_w9": "本文件每次打包由 build_apk.py 重写 size/sha256/date 与三个下载地址；0.1.12 的 APK 发布到 Releases，apk/apk_cn 指向同一份包。0.1.12 起「检查更新」是纯外链入口，App 不再读取本清单做自更新。"
 }
