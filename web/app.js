@@ -14,6 +14,8 @@
 const KEY = {
   token: 'zt.token', data: 'zt.data', settings: 'zt.settings',
   card: 'zt.card', apps: 'zt.apps', notice: 'zt.notice',
+  customCourses: 'zt.customCourses',   // 自定义课程（多周重复）
+  customEvents:  'zt.customEvents',    // 自定义事件（单次）
 };
 const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -22,8 +24,8 @@ const DAY_CN = ['一', '二', '三', '四', '五', '六', '日'];
    build_apk.py 里，两处各写一遍，迟早会出现「软件里显示 0.1.0、装上去是 0.1.1」
    这种没法解释的事。现在 build_apk.py 和 version.json 都从这里读。
    code 是整数，只增不减：比版本号字符串靠谱（"0.10.0" < "0.9.0" 是字符串比较的经典坑）。 */
-const APP_VERSION = '0.1.21';
-const APP_CODE = 81;
+const APP_VERSION = '1.29';
+const APP_CODE = 89;
 
 /* 两套运行环境共用这一份界面：
      NATIVE=false  手机浏览器 + 电脑上的 bridge.py（凭据用 Windows DPAPI 存在电脑）
@@ -585,6 +587,20 @@ function ensureAutoColors() {
   if (changed) store.set(KEY.settings, CFG);
 }
 
+/** 课程在课表 / 日视图 / 课程清单里的统一配色：手动色 > 马卡龙自动色 > 淡茶色槽位。 */
+function courseTone(c) {
+  const key = String((c && (c.name || c.code)) || '').trim();
+  const custom = key ? (CFG.courseColors || {})[key] : '';
+  const tea = CFG.colorTheme === 'tea';
+  if (custom || !tea) {
+    const bg = custom ||
+      (key && (CFG.autoColors || {})[key]) ||
+      MACARON[colorSlot((c && (c.name || c.code)) || '?')];
+    return { cls: 'cc', bg };
+  }
+  return { cls: 'c' + colorSlot((c && c.name) || ''), bg: '' };
+}
+
 /** 把 room 拆成「楼栋 / 房间号」两段，**所有教室都返回**。
  *
  *  教务系统给的是 `01B104`、`02A201` 这种连写。列宽只有 44~50px，
@@ -775,11 +791,12 @@ document.querySelectorAll('.tab').forEach((b) => {
 });
 
 /* 回到前台顺手更新一次「学习」页。 */
-document.addEventListener('visibilitychange', () => {
+document.addEventListener('visibilitychange', async () => {
   if (document.hidden) return;
-  // 0.39.0：从后台切回「学习」页也顺手查一次（同样受 CX_AUTO_SEC 挡着）。
-  // 用户最常做的动作就是「课间切回来看一眼新作业」，这正是最该是最新的时刻。
-  if (CUR_PAGE === 'exams') cxAutoScan();
+  if (CUR_PAGE === 'exams' && CX.state !== 'ok') {
+    await cxRefresh(true);
+    if (CX.state === 'ok') cxPaint();
+  }
 });
 
 // ------------------------------------------------------------------ 公告
@@ -1349,10 +1366,12 @@ function renderRawCourses(rows) {
  *  🔴 千万别写 textContent —— 那会把按钮里的 inline <svg> 整块冲掉，
  *     图标变回「今天」两个字，方案 2 直接破相。这也是本版唯一一处
  *     「JS 必须配合 DOM 改动」的地方，其余都是 CSS。 */
-function labelWkToday() {
+function labelWkToday(isHere) {
   const el = $('wkToday');
   if (!el) return;
   const here = ttIsNow();
+  // 如果传了 isHere，就在「当前学期的本周/今天」直接隐藏，只在需要跳转时出现。
+  if (typeof isHere === 'boolean') el.hidden = isHere;
   el.classList.toggle('is-back', !here);
   const lab = here
     ? (CFG.view === 'day' ? '回到今天' : '回到本周')
@@ -1418,8 +1437,9 @@ function renderWeek() {
   }
   // 5/7 天开关已挪进「跳到第几周」弹层（2026-11-04），顶栏不再有这个按钮
   // 0.1.6：纯图标按钮只切 class + 改 aria-label/title，绝不写 textContent。
-  $('wkToday').classList.toggle('is-here', ttIsNow() && week === currentWeek());
-  labelWkToday();
+  const isHere = ttIsNow() && week === currentWeek();
+  $('wkToday').classList.toggle('is-here', isHere);
+  labelWkToday(isHere);
 
   renderGutter(week);
   const track = $('wkTrack');
@@ -1531,7 +1551,11 @@ function renderGutter(week) {
   let html = '<div class="g-corner">' + monHtml + '</div>';
   for (let p = 0; p < units; p++) {
     // 节次 + 起 + 止（WakeUp 那样三行）。只写开始时间看不出上到几点。
-    html += '<div class="g-slot' + (seps.indexOf(p) >= 0 ? ' g-slot-sep' : '') +
+    const after = seps.indexOf(p) >= 0;
+    const before = seps.indexOf(p + 1) >= 0;
+    html += '<div class="g-slot' +
+      (after ? ' g-slot-sep g-after-sep' : '') +
+      (before ? ' g-before-sep' : '') +
       '"><b>' + (p + 1) + '</b>' +
       (tt[p][0] ? '<i>' + tt[p][0] + '</i><i>' + tt[p][1] + '</i>' : '') + '</div>';
   }
@@ -1550,6 +1574,7 @@ function buildWeekGrid(week) {
 
   const units = (curTT().unitCount || 10);
   const tt = times();
+  const seps = blockStarts(tt, units);
   const nowMin = nowMinute();
 
   const t0 = today0();
@@ -1603,33 +1628,12 @@ function buildWeekGrid(week) {
   for (let ci = 0; ci < days; ci++) {
     for (let p = 0; p < units; p++) {
       const el = document.createElement('div');
-      el.className = 'g-cell';
+      el.className = 'g-cell' +
+        (seps.indexOf(p) >= 0 ? ' g-after-sep' : '') +
+        (seps.indexOf(p + 1) >= 0 ? ' g-before-sep' : '');
       el.style.gridRow = (p + 2);
       el.style.gridColumn = (ci + 1);
       frag.appendChild(el);
-    }
-  }
-
-  // 0.1.19 当前节次行横带：竖（today 泳道）+ 横（进行中的节）十字定位「现在」。
-  // 只在看今天、且此刻落在某节时间区间内时画；放在 g-cell 之后 = 盖住纸底、
-  // 被课程块盖住 —— 层级天然正确。数据 liveAt/toMin 都是现成的。
-  if (todayIdx >= 0) {
-    for (let bp = 0; bp < units; bp++) {
-      const bs = toMin(tt[bp] && tt[bp][0]);
-      const be = toMin(tt[bp] && tt[bp][1]);
-      if (bs === null || be === null) continue;
-      if (nowMin >= bs && nowMin <= be) {
-        const band = document.createElement('div');
-        band.className = 'g-nowrow';
-        band.style.gridRow = (bp + 2);
-        band.style.gridColumn = '1 / -1';
-        const btag = document.createElement('i');
-        btag.className = 'g-nowrow-tag';
-        btag.textContent = '第 ' + (bp + 1) + ' 节 · 进行中';
-        band.appendChild(btag);
-        frag.appendChild(band);
-        break;
-      }
     }
   }
 
@@ -1663,29 +1667,14 @@ function buildWeekGrid(week) {
       // 🔴 key 用**课程名**而不是 code（用户真机发现同一门课两块不同色）：
       //    教务把同一门课拆成多条记录时 code 各不相同（kch 带班次后缀），
       //    名字才稳定 —— 「某一课程颜色在全局内生效」按名字保证。
-      const ckey = String(main.name || main.code || '').trim();
-      const custom = ckey ? (CFG.courseColors || {})[ckey] : '';
-      const tea = CFG.colorTheme === 'tea';
-      // 0.1.17 双主题（用户：淡茶色和马卡龙色自主选择）：
-      // · 手动单课色在两套下都优先 —— 有手动色一律挂 .cc（马卡龙浅底深字，
-      //   不会和 c0~c7 深色模式下的深底浅字打架）+ inline 背景。
-      // · 淡茶色：无手动色的课走 c0~c7 槽位（灰调四色系，深浅 CSS 自带）。
-      // · 马卡龙：无手动色的课走 autoColors 分配（同表不重复），哈希兜底。
-      //   🔴 渲染必须读 autoColors —— 0.1.16 只读了手动色，分配结果
-      //      实际靠哈希兜底在显示，10 门课挤 8 个槽必有两门同色（隐性 bug）。
-      if (custom || !tea) {
-        blk.className = 'g-block cc' + (here.length > 1 ? ' multi' : '') +
-          (span >= 4 ? ' tall xtall' : (span >= 2 ? ' tall' : ' one')) +
-          (isNow ? ' live' : '');
-        blk.style.background = custom ||
-          (CFG.autoColors || {})[ckey] || MACARON[colorSlot(main.name || main.code || '?')];
-      } else {
-        blk.className = 'g-block c' + colorSlot(main.name) +
-          (here.length > 1 ? ' multi' : '') +
-          (span >= 4 ? ' tall xtall' : (span >= 2 ? ' tall' : ' one')) +
-          (isNow ? ' live' : '');
-        blk.style.background = '';
-      }
+      const tone = courseTone(main);
+      blk.className = 'g-block ' + tone.cls +
+        (here.length > 1 ? ' multi' : '') +
+        (span >= 4 ? ' tall xtall' : (span >= 2 ? ' tall' : ' one')) +
+        (seps.indexOf(p) >= 0 ? ' g-after-sep' : '') +
+        (seps.indexOf(q) >= 0 ? ' g-before-sep' : '') +
+        (isNow ? ' live' : '');
+      blk.style.background = tone.bg;
       blk.style.gridRow = (p + 2) + ' / span ' + span;
       blk.style.gridColumn = (ci + 1);
       const names = here.map((c) => '<div class="bn">' + esc(c.name) + '</div>').join('');
@@ -1723,13 +1712,15 @@ function buildWeekGrid(week) {
     }
   }
   // 半天之间的分隔线：横跨所有列的一条虚线，扫一眼就知道上午过完了
-  blockStarts(tt, units).forEach((p) => {
+  seps.forEach((p) => {
     const sep = document.createElement('div');
     sep.className = 'g-sep';
     sep.style.gridRow = String(p + 2);      // 第 1 行是星期表头
     frag.appendChild(sep);
   });
   grid.appendChild(frag);
+  // 追加自定义课程块和自定义事件块
+  appendCustomBlocks(grid, week, cols);
   return grid;
 }
 
@@ -1746,8 +1737,9 @@ function renderDay() {
   $('wkRange').textContent = (week < 1 || week > total)
     ? (week < 1 ? '还没开学' : '学期已结束')
     : '第 ' + week + ' 周';
-  $('wkToday').classList.toggle('is-here', ymd(date) === ymd(today0()));
-  labelWkToday();   // 0.1.6：日视图下按钮叫「回到今天」，且不写 textContent
+  const isHere = ttIsNow() && ymd(date) === ymd(today0());
+  $('wkToday').classList.toggle('is-here', isHere);
+  labelWkToday(isHere);   // 0.1.6：日视图下按钮叫「回到今天」，且不写 textContent
 
   const track = $('dayView');
   track.innerHTML = '';
@@ -1956,30 +1948,15 @@ function buildDayPage(date) {
     const live = isToday && liveAt(tt, m.p, m.p + m.len, nowMin);
     const main = m.courses[0];
     const extra = m.courses.slice(1);
-    // 0.1.14 日视图接马卡龙（用户：颜色没有全局生效 —— 之前这里还挂着
-    // 灰调 c0~c7）。取色顺序与周视图同一套：手动 > 自动 > 马卡龙哈希兜底，
-    // key 用课程名（同一门课教务可能拆成多条、code 不同，名字才稳定）。
-    // 浅底恒深字（同周视图 .cc 的道理），左边那条 4px 竖线同色。
-    const dvKey = String(main.name || main.code || '').trim();
-    const dvCustom = (CFG.courseColors || {})[dvKey] || '';
-    const dvTea = CFG.colorTheme === 'tea';
-    // 日视图同样双主题：手动色 / 马卡龙 → inline 浅底深字；淡茶无手动 → c0~c7。
-    let dvCls = 'dv-card';
-    let dvStyle = '';
-    if (dvCustom) {
-      dvStyle = 'background:' + dvCustom + ';border-left-color:' + dvCustom +
-        ';color:#262122';
-    } else if (!dvTea) {
-      const dvColor = (CFG.autoColors || {})[dvKey] || MACARON[colorSlot(main.name)];
-      dvStyle = 'background:' + dvColor + ';border-left-color:' + dvColor +
-        ';color:#262122';
-    } else {
-      dvCls += ' c' + colorSlot(main.name);
-    }
+    // 0.1.14 日视图接马卡龙：手动 > 自动 > 马卡龙哈希兜底；淡茶色走 c0~c7。
+    const tone = courseTone(main);
+    const dvCls = 'dv-card' + (tone.bg ? '' : ' ' + tone.cls) + (live ? ' live' : '');
+    const dvStyle = tone.bg
+      ? ('background:' + tone.bg + ';border-left-color:' + tone.bg + ';color:#262122')
+      : '';
     return '<div class="dv-item">' +
       '<div class="dv-time"><b>' + (startT || '—') + '</b><i>' + (endT || '') + '</i></div>' +
-      '<div class="' + dvCls + '" style="' + dvStyle + '"' +
-        (live ? ' live' : '') + '">' +
+      '<div class="' + dvCls + '"' + (dvStyle ? ' style="' + dvStyle + '"' : '') + '>' +
         '<div class="dv-head"><span class="dv-name">' + esc(main.name) + '</span>' +
           '<span class="dv-period">' + periodsText(periods) + '</span></div>' +
         '<div class="dv-meta">' + esc(roomFull(main.room)) +
@@ -2693,34 +2670,62 @@ function planIndex() {
 function renderGpaTrend(g) {
   const box = $('grTrend');
   if (!box) return;
-  const rows = (g.summary || []).map((s) => {
+  const rows = (g.summary || []).map((s, idx) => {
     const y = /^(\d{4})/.exec(String(s.year || ''));
-    const gl = y ? gradeName(Number(y[1]), Number(s.term)) : '';
+    const y0 = y ? Number(y[1]) : 0;
+    const t0 = Number(s.term) || 0;
+    const gl = y ? gradeName(y0, t0) : '';
+    const key = (String(s.year || '') + ' ' + String(s.term || '')).trim();
     return {
-      label: gl || (String(s.year || '') + ' ' + String(s.term || '')).trim(),
+      idx,
+      sortKey: y0 ? (y0 * 10 + t0) : idx,
+      key,
+      label: gl || key,
       gpa: parseFloat(s.gpa),
     };
-  }).filter((r) => !isNaN(r.gpa) && r.gpa > 0);
+  }).filter((r) => !isNaN(r.gpa) && r.gpa > 0)
+    .sort((a, b) => a.sortKey - b.sortKey);
 
   if (rows.length < 2) { box.hidden = true; return; }
   box.hidden = false;
 
-  // 分母取 max(4, 实际最高)：郑航是 4 分制，按 4 折算柱子高矮可比；
-  // 万一遇到 5 分制的学校也不会把柱子顶出框。
+  // 分母取 max(4, 实际最高)，下限贴近最低值下方 0.6，让多学期波动明显可读；
+  // 超过 4 学期（大三/大四）改横向可滑轨道并自动停在最新学期，防止挤成「大一…」。
   const top = Math.max(4, Math.max.apply(null, rows.map((r) => r.gpa)));
+  const minG = Math.min.apply(null, rows.map((r) => r.gpa));
+  const low = Math.max(0, minG - 0.6);
+  const span = Math.max(0.5, top - low);
   const last = rows[rows.length - 1];
   const prev = rows[rows.length - 2];
   const d = last.gpa - prev.gpa;
+  const many = rows.length > 4;
   // 涨了是绿的、掉了是红的 —— 这里不是股票，别套「红涨绿跌」那套。
   const dHtml = '<i class="gpt-d ' + (d >= 0 ? 'up' : 'down') + '">' +
     (d >= 0 ? '↑ ' : '↓ ') + Math.abs(d).toFixed(2) + '</i>';
 
-  box.innerHTML = '<div class="gpt-hd"><span>绩点趋势</span>' + dHtml + '</div>' +
-    '<div class="gpt-bars">' + rows.map((r) =>
-      '<div class="gpt-col"><b>' + r.gpa.toFixed(2) + '</b>' +
-      '<div class="gpt-track"><i style="height:' +
-        Math.max(4, Math.round(r.gpa / top * 100)) + '%"></i></div>' +
-      '<span>' + esc(r.label) + '</span></div>').join('') + '</div>';
+  box.innerHTML = '<div class="gpt-hd"><span>绩点趋势' +
+    (many ? '<em class="gpt-hd-sub">共 ' + rows.length + ' 学期 · 可左右滑</em>' : '') +
+    '</span>' + dHtml + '</div>' +
+    '<div class="gpt-bars' + (many ? ' many' : '') + '">' + rows.map((r, i) => {
+      const hi = gradeTerm === 'all' ? (i === rows.length - 1) : (r.key === gradeTerm);
+      const pct = Math.max(12, Math.min(100, Math.round(((r.gpa - low) / span) * 100)));
+      return '<button type="button" class="gpt-col' + (hi ? ' hi' : '') +
+        '" data-term="' + esc(r.key) + '"><b>' + r.gpa.toFixed(2) + '</b>' +
+        '<div class="gpt-track"><i style="height:' + pct + '%"></i></div>' +
+        '<span>' + esc(r.label) + '</span></button>';
+    }).join('') + '</div>';
+
+  const bars = box.querySelector('.gpt-bars.many');
+  if (bars) {
+    bars.scrollLeft = bars.scrollWidth;
+  }
+  box.querySelectorAll('.gpt-col').forEach((b) => {
+    b.addEventListener('click', () => {
+      const k = b.dataset.term || 'all';
+      gradeTerm = (gradeTerm === k) ? 'all' : k;
+      renderGrades();
+    });
+  });
 }
 
 /** 分数读成数字；等级制（优秀/良好）读不出来，返回 NaN 排到最后。 */
@@ -2854,6 +2859,7 @@ function weeksText(ws) {
 }
 
 function renderCourses() {
+  ensureAutoColors();
   const list = courseGroups();
   const hasData = list.length > 0;
   $('coEmpty').hidden = hasData;
@@ -2898,12 +2904,10 @@ function renderCourses() {
   $('coSummary').innerHTML =
     '<div class="cosum-row">' +
       '<div><b>' + list.length + '</b><span>门课</span></div>' +
-      '<div><b>' + (known ? exam.length : '—') + '</b><span>考试课</span></div>' +
-      '<div><b>' + (known ? check.length : '—') + '</b><span>考查课</span></div>' +
-      // 🔴 0.1.10：加一格「本学期学分」。这个数教务课表页第一行就有
-      //    （「课程学分：23.5」），之前解析出来了却没往契约里放，
-      //    课程页于是每门课右边全是「—」。现在总学分是真的了。
-      //    单科学分仍然没有 —— 那一列继续留「—」，不拿总学分去分摊（那是编数据）。
+      (known
+        ? '<div><b>' + exam.length + '</b><span>考试课</span></div>' +
+          '<div><b>' + check.length + '</b><span>考查课</span></div>'
+        : '') +
       (totalCredits
         ? '<div><b>' + totalCredits.toFixed(1) + '</b><span>总学分</span></div>'
         : '') +
@@ -2911,8 +2915,7 @@ function renderCourses() {
     '<p class="cosum-note">' +
       (known
         ? '考试课在前、考查课在后，两组都按每周课节数从多到少排列。'
-        : '全部课程按每周课节数从多到少排列。本学期考核方式与单科学分教务暂未提供，用「—」占位。') +
-      (totalCredits ? '' : ' 本学期总学分教务也没给。') +
+        : '全部课程按每周课节数从多到少排列，点击任意课程可展开教室与上课时间。') +
     '</p>';
 
   $('coList').innerHTML = groups.map((grp) => {
@@ -2920,20 +2923,47 @@ function renderCourses() {
       ? '<div class="cogrp-h">' + grp.title + ' · ' + grp.list.length + ' 门</div>'
       : '';
     return head + grp.list.map((g) => {
-      const meta1 = [g.teachers.join(' / '), g.rooms.join(' / ')].filter(Boolean).join(' · ');
-      const meta2 = [slotText(g), weeksText(g.weeks)].filter(Boolean).join(' · ');
-      const cr = parseFloat(g.credit);
-      return '<div class="courseitem">' +
-        '<i class="ci-bar c' + colorSlot(g.name) + '"></i>' +
-        '<div class="ci-main">' +
-          '<div class="ci-name">' + esc(g.name) + '</div>' +
-          (meta1 ? '<div class="ci-meta">' + esc(meta1) + '</div>' : '') +
-          (meta2 ? '<div class="ci-meta dim">' + esc(meta2) + '</div>' : '') +
+      const tone = courseTone(g);
+      const bar = tone.bg
+        ? '<i class="ci-bar" style="background:' + tone.bg + '"></i>'
+        : '<i class="ci-bar ' + tone.cls + '"></i>';
+      const tHead = g.teachers[0] || '';
+      const rows = [
+        ['教师', g.teachers.join(' / ')],
+        ['教室', g.rooms.join(' / ')],
+        ['时间', slotText(g)],
+        ['周次', weeksText(g.weeks)],
+      ].filter((r) => r[1]);
+      return '<div class="courseitem" role="button" tabindex="0" aria-expanded="false">' +
+        '<div class="ci-head">' +
+          bar +
+          '<div class="ci-main"><div class="ci-name">' + esc(g.name) + '</div></div>' +
+          '<div class="ci-right">' +
+            (tHead ? '<span class="ci-teacher">' + esc(tHead) + '</span>' : '') +
+            '<svg class="rowico ci-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>' +
+          '</div>' +
         '</div>' +
-        '<div class="ci-n">' + (isFinite(cr) ? cr.toFixed(1) : '—') + '<span>学分</span></div>' +
+        (rows.length
+          ? '<div class="ci-detail">' +
+              rows.map((r) =>
+                '<div class="ci-drow"><span class="ci-dk">' + r[0] + '</span>' +
+                '<span class="ci-dv">' + esc(r[1]) + '</span></div>'
+              ).join('') +
+            '</div>'
+          : '') +
       '</div>';
     }).join('');
   }).join('');
+
+  if (!$('coList').dataset.coBound) {
+    $('coList').dataset.coBound = '1';
+    $('coList').addEventListener('click', (e) => {
+      const item = e.target && e.target.closest ? e.target.closest('.courseitem') : null;
+      if (!item) return;
+      const open = item.classList.toggle('open');
+      item.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
 }
 
 function renderGrades() {
@@ -3024,54 +3054,75 @@ function renderGrades() {
       (parseFloat(b.credit) || 0) - (parseFloat(a.credit) || 0));
   }
 
-  // 计划里有没有这门课。有 ⇒ 不打标签（必修/选修副行里本来就写着）；
-  // 没有 ⇒ 打「计划外」，因为那正是「总学分和进度对不上」的原因。
+  // 计划里有没有这门课。有 ⇒ 不打标签；没有 ⇒ 打「计划外」。
   const pidx = planIndex();
   const hasPlan = pidx.size > 0;
 
-  // 全量铺开，不再截前 N 门。容器 #exViewGrade 是 .scroll，长列表自己滚。
+  const gradeTermLabel = (term) => {
+    const s = String(term || '').trim();
+    if (!s) return '';
+    const longM = termParts(s);
+    const shortM = /(\d{4})\s*-\s*(\d{4})\s*第?\s*([12一二])/.exec(s);
+    const label = longM ? gradeName(longM.y, longM.s)
+      : (shortM ? gradeName(Number(shortM[1]), (shortM[3] === '一' || shortM[3] === '1') ? 1 : 2) : '');
+    return label ? (label + '（' + s + '）') : s;
+  };
+
+  // 全量铺开，每行收成「课名 + 绩点 + 分数」，点开看学分 / 修读性质 / 学期。
   $('grList').innerHTML = (list.map((c) => {
     const score = c.final || c.score || '';
     const num = parseFloat(score);
     let cls = '';
     if (!isNaN(num)) cls = num >= 85 ? ' s-good' : (num >= 60 ? ' s-mid' : ' s-bad');
     const hit = hasPlan ? pidx.get(String(c.code || '').trim()) : undefined;
-    // nature 缺了就退回计划里的「是否必修」，再退就什么都没有 ——
-    // 宁可少写一行，也不猜一个「必修」出来。
-    const nature = c.nature || c.category ||
-      (hit && hit.pc ? (hit.pc.required ? '必修课' : '选修课') : '');
     let tag = '';
     if (hasPlan) {
       if (!hit) tag = '<i class="gitag out">计划外</i>';
       else if (hit.sub) tag = '<i class="gitag sub">替代</i>';
     }
-    const meta = [esc(c.credit) + ' 学分', nature ? esc(nature) : '']
-      .filter(Boolean).join(' · ') + tag;
-    // 0.1.13「全部」视图下条目补学期归属（用户选的改进）：筛选了某个学期
-    // 就不需要每条再写一遍。成绩数据是「2025-2026 1」短格式，termParts 只认
-    // 「…学年第 X 学期」长格式 —— 这里兼容两种，解析不出就原样显示。
-    let semTag = '';
-    if (gradeTerm === 'all' && c.term) {
-      const s = String(c.term);
-      const longM = termParts(s);
-      const shortM = /(\d{4})\s*-\s*(\d{4})\s*第?\s*([12一二])/.exec(s);
-      const label = longM ? gradeName(longM.y, longM.s)
-        : (shortM ? gradeName(Number(shortM[1]), (shortM[3] === '一' || shortM[3] === '1') ? 1 : 2) : '');
-      semTag = ' · ' + esc(label || s);
-    }
-    // 绩点 < 2.0 标红：挂科边缘预警 —— 分数本身已有三档色，绩点只在
-    // 真正危险时才红，平时维持灰字，不抢分数的戏。
+    const nature = c.nature || (hit && hit.pc ? (hit.pc.required ? '必修课' : '选修课') : '');
+    const studyText = [nature, c.examType, c.category].filter(Boolean).join(' · ');
+    const semText = gradeTermLabel(c.term);
     const gpaN = parseFloat(c.gpa);
-    const gpaCls = (!isNaN(gpaN) && gpaN > 0 && gpaN < 2) ? ' class="gpa-warn"' : '';
-    return '<div class="gradeitem">' +
-      '<div class="gi-main"><div class="gi-name">' + esc(c.name) + '</div>' +
-      '<div class="gi-meta">' + meta + semTag + '</div></div>' +
-      '<div class="gi-score' + cls + '"><b>' + esc(score) + '</b><span' + gpaCls +
-      '>绩点 ' + esc(c.gpa) + '</span></div>' +
+    const gpaCls = (!isNaN(gpaN) && gpaN > 0 && gpaN < 2) ? ' gpa-warn' : '';
+    const details = [
+      ['成绩', score ? String(score) : ''],
+      ['学分', c.credit ? (String(c.credit) + ' 学分') : ''],
+      ['修读', studyText],
+      ['学期', semText],
+    ].filter((r) => r[1]);
+
+    return '<div class="gradeitem" role="button" tabindex="0" aria-expanded="false">' +
+      '<div class="gi-head">' +
+        '<div class="gi-main"><div class="gi-name">' + esc(c.name) + tag + '</div></div>' +
+        '<div class="gi-right">' +
+          '<span class="gi-gpa' + gpaCls + '">绩点 ' + esc(c.gpa || '—') + '</span>' +
+          '<b class="gi-val' + cls + '">' + esc(score || '—') + '</b>' +
+          '<svg class="rowico gi-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>' +
+        '</div>' +
+      '</div>' +
+      (details.length
+        ? '<div class="gi-detail">' +
+            details.map((r) =>
+              '<div class="gi-drow"><span class="gi-dk">' + r[0] + '</span>' +
+              '<span class="gi-dv">' + esc(r[1]) + '</span></div>'
+            ).join('') +
+          '</div>'
+        : '') +
       '</div>';
-  }).join('') || ('<div class="gradeitem"><div class="gi-main"><div class="gi-meta">' +
+  }).join('') || ('<div class="gradeitem"><div class="gi-head"><div class="gi-main"><div class="gi-meta">' +
     (q ? '没搜到「' + esc(gradeFind.trim()) + '」' : '这个学期没有成绩记录') +
-    '</div></div></div>'));
+    '</div></div></div></div>'));
+
+  if (!$('grList').dataset.grBound) {
+    $('grList').dataset.grBound = '1';
+    $('grList').addEventListener('click', (e) => {
+      const item = e.target && e.target.closest ? e.target.closest('.gradeitem[role="button"]') : null;
+      if (!item) return;
+      const open = item.classList.toggle('open');
+      item.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  }
 }
 
 // ------------------------------------------------------------------ 学分进度
@@ -3673,7 +3724,11 @@ const EX_HEAD = { course: '课程', grade: '成绩', cx: '学习', credit: '学�
 const EX_DEFAULT = 'course';
 
 function renderExamView() {
-  const v = EX_VIEWS.indexOf(CFG.examView) >= 0 ? CFG.examView : EX_DEFAULT;
+  const creditOk = creditProgress().ok;
+  const creditBtn = $('exSeg').querySelector('[data-view="credit"]');
+  if (creditBtn) creditBtn.hidden = !creditOk;
+  let v = EX_VIEWS.indexOf(CFG.examView) >= 0 ? CFG.examView : EX_DEFAULT;
+  if (v === 'credit' && !creditOk) v = EX_DEFAULT;
   EX_VIEWS.forEach((k) => {
     const el = $('exView' + k.charAt(0).toUpperCase() + k.slice(1));
     if (el) el.hidden = (k !== v);
@@ -4592,6 +4647,7 @@ function renderMe() {
   const hid = CFG.hidden || [];
   $('btnHidden').hidden = hid.length === 0;
   $('meHidden').textContent = hid.length + ' 门';
+  if ($('rowCalendar')) $('rowCalendar').style.marginBottom = hid.length ? '' : '6px';
 
   // 把「按这个开学日期算，现在是第几周」直接写出来。
   // 周次是靠开学日期推的，学校实际开学日期差一周，整张课表就整体错一周 ——
@@ -4698,7 +4754,7 @@ function paintProfileSheet() {
 const TODO_TTL = 12 * 3600;      // 12 小时内不自动重查
 // 手点「重新检查」的最小间隔。跟 TODO_TTL 是两回事：
 // 缓存挡的是「正常进页面」，这个挡的是「反复戳」—— 后者会被学校 WAF 判成异常。
-const CX_COOL_SEC = 90;
+const CX_COOL_SEC = 30;
 // ---- 自动查（0.39.0）--------------------------------------------------
 //
 // 用户 2026-11-01：「学习通的内容只能让用户主动发起扫描，很麻烦，
@@ -4937,7 +4993,7 @@ function openSemesterSheet() {
     }
     box.textContent = msg;
     // 日期没落在周一，就提醒一句：不算错，但八成是选歪了
-    if (d.getDay() !== 1) box.textContent += ' ⚠️ 这天不是周一。';
+    if (d.getDay() !== 1) box.textContent += '（提示：这天不是周一。）';
   };
   ['setName', 'meStartDate', 'setWeeks'].forEach((id) => {
     const el = $(id);
@@ -5113,7 +5169,7 @@ $('btnTimes').addEventListener('click', () => {
   const opt = (v, name) =>
     // 0.1.14 按用户要求重排：按钮只留干净标题，「按日期自动 5.1—9.30 用夏令」
     // 这句规则移到顶部说明里（原来塞在按钮里挤成一团）。
-    '<button class="schedopt' + (mode === v ? ' on' : '') + '" data-mode="' + v + '">' +
+    '<button type="button" class="schedopt' + (mode === v ? ' on' : '') + '" data-mode="' + v + '">' +
     '<b>' + name + '</b></button>';
 
   $('sheetBody').innerHTML =
@@ -5329,12 +5385,15 @@ const CX = {
   // 签到卡的「看全部」是否展开。放在这里而不是 DOM 上：cxPaint 每次重画
   // 都会换掉 #cxBody 的 innerHTML，展开状态存在 DOM 上就丢了。
   signOpen: false,
-  // 0.33.0：列表**首屏**显示几条。用户要「内容都在一页内，不用上下滑」，
-  // 而这一页天生是「N 门课里的一堆待办」—— 一条 79px，十条就是 790。
-  // 给前 4 条 + 一颗「还有 N 条」最诚实：默认这一屏就是最紧急的那几条。
-  // 🔴 换分类 / 换分组时要重置回 5（见 cxBind），否则「看完了全部」
-  //    的状态会漏到另一个分类里，表现是「换了筛选还是老长一页」。
-  showN: 4,
+  // 已截止未完成的条目默认收起，避免混入当前待办导致数量失真。
+  overOpen: false,
+  // 课程分栏：默认仅显示最近半年，点「查看全部课程」展开历史学期。
+  showAllCourses: false,
+  coursesLoading: false,
+  progBusy: {},
+  allProgBusy: false,
+  // 0.33.0：列表**首屏**默认展示前 8 条。
+  showN: 8,
 };
 
 function cxStopPoll() {
@@ -5399,24 +5458,32 @@ function cxAgo(sec) {
   return Math.round(sec / 86400) + ' 天前';
 }
 
+let _cxRefreshTask = null;
+
 async function cxRefresh(silent) {
-  try {
-    const st = await api('/api/cx/status');
-    CX.state = st.linked ? 'ok' : 'none';
-    CX.user = st.user || '';
-    CX.saved = !!st.saved;          // 本机存着密码
-    CX.canRelink = !!st.canRelink;  // 账号+密码都在 ⇒ 能一键重连
-    CX.scan = st.scan || null;
-    const t = await api('/api/cx/todo');
-    CX.scan = t.scan || CX.scan;
-    CX.data = t.data;
-    CX.age = typeof t.age === 'number' ? t.age : -1;
-    renderMe();
-    return true;
-  } catch (e) {
-    if (!silent) toast('读不到学习通状态：' + e.message);
-    return false;
-  }
+  if (_cxRefreshTask) return _cxRefreshTask;
+  _cxRefreshTask = (async () => {
+    try {
+      const st = await api('/api/cx/status');
+      CX.state = st.linked ? 'ok' : 'none';
+      CX.user = st.user || '';
+      CX.saved = !!st.saved;          // 本机存着密码
+      CX.canRelink = !!st.canRelink;  // 账号+密码都在 ⇒ 能一键重连
+      CX.scan = st.scan || null;
+      const t = await api('/api/cx/todo');
+      CX.scan = t.scan || CX.scan;
+      CX.data = t.data;
+      CX.age = typeof t.age === 'number' ? t.age : -1;
+      renderMe();
+      return true;
+    } catch (e) {
+      if (!silent) toast('读不到学习通状态：' + e.message);
+      return false;
+    } finally {
+      _cxRefreshTask = null;
+    }
+  })();
+  return _cxRefreshTask;
 }
 
 /** 进「学习」页时调用。
@@ -5427,9 +5494,9 @@ async function cxRefresh(silent) {
 async function cxEnter() {
   if (CX.state === null) await cxRefresh(true);
   cxPaint();
-  // 🔴 自动查必须放在 cxRefresh 之后：那之前 CX.data 还是空的，
-  //    判断「上次什么时候查的」会永远得出「没查过」。
-  cxAutoScan();
+  if (CX.scan && CX.scan.state === 'scanning' && !CX.timer) {
+    CX.timer = setInterval(cxPoll, 1200);
+  }
 }
 
 /** 到点了就自己查一次（0.39.0）。返回是否真的发了这一趟。
@@ -5479,10 +5546,7 @@ function cxPaintLogin() {
   $('cxBody').innerHTML =
     '<div class="card cx-login">' +
     '<h2 class="cx-h">连上学习通</h2>' +
-    // 0.39.1：原来是「用你自己的账号。只读作业和截止时间 —— 不签到、不刷课、
-    //    不自动答题、不代交。」那串排比是**写给我们自己安心**的，
-    //    用户只需要知道一件事：登进去能看到作业，别的不会发生。
-    '<p class="cx-p">登录后只读你的作业和截止时间，不会替你交，也不会刷课。</p>' +
+    '<p class="cx-p">只读获取你的待交作业、考试、练习和课堂签到，绝不自动签到或代交。</p>' +
     '<label class="field"><span>账号</span>' +
     '<input id="cxUser" type="text" inputmode="tel" autocomplete="username" ' +
       'placeholder="手机号或学号"></label>' +
@@ -5491,10 +5555,14 @@ function cxPaintLogin() {
       'placeholder="学习通密码">' + pwdEyeHtml('cxPass') + '</span></label>' +
     pwdHelpHtml('cx') +
     '<button class="btn primary block" id="cxGo">连上</button>' +
-    // 0.39.1：原来是「密码只用来换一次登录凭证，之后和门户密码一样加密存在
-    //    这台手机里。存住以后登录态过期，点一下「重连」就行，不用再输。」
-    //    —— 三句话说了一件事，还夹着「登录凭证」这种词。
-    '<p class="cx-note" id="cxTip">密码只存在这台手机里。过期了点「重连」，不用重输。</p>' +
+    (NATIVE
+      ? '<button class="btn block cx-login-web" id="cxOpen">通过学习通网页登录</button>'
+      : '') +
+    '<p class="cx-note" id="cxTip">' +
+      (NATIVE
+        ? '密码加密存在本地。若遇到滑块验证码，可点上方网页登录后返回自动同步。'
+        : '密码加密存在本机。若遇到滑块验证码，请先在学习通网页完成登录再试。') +
+    '</p>' +
     '</div>';
 
   // 出错时把这行变红。默认是灰色说明 —— 一进来就红着，像在报错。
@@ -5544,6 +5612,17 @@ function cxPaintLogin() {
   };
   $('cxGo').addEventListener('click', go);
   $('cxPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+  if ($('cxOpen')) {
+    $('cxOpen').addEventListener('click', () => {
+      if (NATIVE && window.NativeApi && typeof NativeApi.openWeb === 'function') {
+        let why = 'none';
+        try { why = NativeApi.openWeb(CX_HOME, '学习通'); }
+        catch (e) { why = 'fail: ' + ((e && e.message) || e); }
+        if (why === '') return;
+      }
+      if (!openExternal(CX_HOME)) toast('打不开浏览器，可以复制链接手动打开');
+    });
+  }
 }
 
 // -- 已登录：待办 --------------------------------------------------
@@ -5604,17 +5683,12 @@ function cxKindFilter(items) {
  */
 function cxSignOpen(it) {
   if (!it) return false;
-  // 🔴 只认 live。`pending`（未开始）**不算可签** —— 还没开始就点不进去，
-  //    给一个「去签到」箭头等于给一个点开是空页面的按钮。
-  //    （而且 showNotStartedActive=0 让 pending 压根不会返回，见 chaoxing.py。）
   if (it.state !== 'live') return false;
-  // endAt 缺失时**信任服务端的 state**，判成可签。
-  // 跟南师侧不一样，是有原因的：他们的 state 是自己从 endTime 算出来的，
-  // endTime 没了就没法判，只能保守算 ended；我们这边 state 直接来自
-  // 服务端的 `status` 字段，endTime 只是「过点了但 status 还没翻」的二次校验。
-  // 少给一个入口 = 用户可能漏签，代价比多点一个空页面大。
-  if (!it.endAt) return true;
-  return it.endAt * 1000 > Date.now();
+  const nowSec = Date.now() / 1000;
+  if (it.endAt) return it.endAt > nowSec;
+  // 老师常忘了点结束签到导致无 endAt：超过 24 小时的旧活动不再视作进行中
+  if (it.startAt && nowSec - it.startAt > 86400) return false;
+  return true;
 }
 
 /** 「签到」卡 —— 只**看**，不代签。
@@ -5629,55 +5703,76 @@ function cxSignOpen(it) {
  *  数据来自扫描时留下的 d.signs（含已结束的）——
  *  只留正在进行的，「查看签到」就等于什么都没查。
  */
+/** 签到时间距今天几天（0=今天，1=昨天，>=2=更早；解析不出返回 999）。 */
+function cxSignDayDiff(it) {
+  const trySec = (s) => {
+    if (!s) return null;
+    const d = new Date(s * 1000);
+    return isNaN(d.getTime()) ? null : d;
+  };
+  const d = trySec(it && it.startAt) || trySec(it && it.endAt);
+  if (!d) return 999;
+  const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((today0() - day) / 86400000);
+}
+
 function cxSignCardHtml(d) {
   const list = Array.isArray(d.signs) ? d.signs : [];
-  if (!list.length) return '';
-
-  // 「正在签」= 状态是 live 且 endAt 还没过。未开始的不算（点了也签不了），
-  // 已经结束的更不算。
   const live = list.filter(cxSignOpen);
-  // 历史 = 其余全部（含「state 还说 live、但 endAt 已经过去」的），
-  // 不能只写 state !== 'live' —— 那两条都不算，这场签到就凭空消失了。
   const past = list.filter((it) => !cxSignOpen(it));
-  const doneN = past.filter((it) => it.signed === true).length;
-  const missN = past.filter((it) => it.signed === false).length;
+  const recent = past.filter((it) => { const df = cxSignDayDiff(it); return df >= 0 && df <= 1; });
+  const older = past.filter((it) => { const df = cxSignDayDiff(it); return df < 0 || df > 1; });
+  const doneOlder = older.filter((it) => it.signed === true).length;
+  const missOlder = older.filter((it) => it.signed === false).length;
+
+  // 若用户选择隐藏签到且目前无数据也照样保留「显示」开关（方便随时恢复）
+  if (!list.length && !CFG.cxSignHide) return '';
+
+  if (CFG.cxSignHide) {
+    return '<div class="card cx-signcard cx-sign-collapsed">' +
+      '<div class="cx-signhd">' +
+        '<b>签到</b>' +
+        (live.length
+          ? '<span class="cx-signlive">' + live.length + ' 个进行中</span>'
+          : '<span class="cx-signidle">已隐藏</span>') +
+        '<button class="cx-signtog" id="cxSignToggle">显示</button>' +
+      '</div></div>';
+  }
 
   let h = '<div class="card cx-signcard">' +
     '<div class="cx-signhd"><b>签到</b>' +
     (live.length
-      ? '<span class="cx-signlive">' + live.length + ' 个正在进行</span>'
-      : '<span class="cx-signidle">现在没有要签的</span>') +
+      ? '<span class="cx-signlive">' + live.length + ' 个进行中</span>'
+      : (recent.length
+        ? '<span class="cx-signidle">近两天 ' + recent.length + ' 条</span>'
+        : '<span class="cx-signidle">近两天无签到</span>')) +
+    '<button class="cx-signtog" id="cxSignToggle">隐藏</button>' +
     '</div>';
 
-  if (live.length) {
+  if (live.length || recent.length) {
     h += '<div class="cx-srows">' +
-      live.slice(0, 3).map((it) => cxSignRowHtml(it, false)).join('') + '</div>';
+      live.slice(0, 3).map((it) => cxSignRowHtml(it, false)).join('') +
+      recent.map((it) => cxSignRowHtml(it, true)).join('') +
+      '</div>';
   }
 
-  // 历史统计。🔴 一条状态都认不出来时不给「已签 0 / 漏了 0」——
-  //    编个数字比不给更糟，那会让人以为真的一次没签过。
-  if (doneN + missN > 0) {
+  if (older.length) {
+    const stat = (doneOlder + missOlder > 0)
+      ? (' · 已签 ' + doneOlder + (missOlder ? ' · 漏了 ' + missOlder : ''))
+      : '';
     h += '<button class="cx-signtot" id="cxSignMore" aria-expanded="' +
       (CX.signOpen ? 'true' : 'false') + '">' +
-      '<span>最近 ' + past.length + ' 次签到 · 已签 ' + doneN +
-        (missN ? ' · 漏了 ' + missN : '') + '</span>' +
-      '<i>' + (CX.signOpen ? '收起' : '看全部') + '</i></button>';
+      '<span>更早的签到 · ' + older.length + ' 条' + stat + '</span>' +
+      '<i>' + (CX.signOpen ? '收起' : '显示更多') + '</i></button>';
     if (CX.signOpen) {
-      // 最多列 12 条。签到记录能到几十条，全铺出来会把下面的作业
-      // 一路挤到屏幕外 —— 那是这个页面真正要看的东西。
-      const cap = 12;
+      const cap = 20;
       h += '<div class="cx-srows">' +
-        past.slice(0, cap).map((it) => cxSignRowHtml(it, true)).join('') + '</div>';
-      if (past.length > cap) {
-        h += '<p class="cx-smore">还有 ' + (past.length - cap) +
+        older.slice(0, cap).map((it) => cxSignRowHtml(it, true)).join('') + '</div>';
+      if (older.length > cap) {
+        h += '<p class="cx-smore">还有 ' + (older.length - cap) +
           ' 条更早的没列出来。</p>';
       }
     }
-  } else if (!live.length && past.length) {
-    // 有记录但状态全认不出来（学习通换了说法）—— 至少把记录本身列出来，
-    // 让他自己看「已签到/未签到」那几个字。
-    h += '<div class="cx-srows">' +
-      past.slice(0, 8).map((it) => cxSignRowHtml(it, true)).join('') + '</div>';
   }
 
   return h + '</div>';
@@ -5734,11 +5829,14 @@ function cxSignWhen(it) {
   const fmt = (sec) => {
     if (!sec) return '';
     const d = new Date(sec * 1000);
-    // 有值但解析不了 —— 不是「没有时间」，是「这个值不能用」，交给调用处试下一个
     if (isNaN(d.getTime())) return '';
     const p = (n) => (n < 10 ? '0' + n : '' + n);
-    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
-      p(d.getHours()) + ':' + p(d.getMinutes());
+    const hm = p(d.getHours()) + ':' + p(d.getMinutes());
+    const day = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const diff = Math.round((today0() - day) / 86400000);
+    if (diff === 0) return '今天 ' + hm;
+    if (diff === 1) return '昨天 ' + hm;
+    return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + hm;
   };
   return fmt(it.startAt) || fmt(it.endAt);
 }
@@ -5800,17 +5898,26 @@ function cxGroupByCourse(items) {
   const out = [];
   map.forEach((list, course) => {
     let min = null;
+    let maxStart = 0;
+    let minPos = 9999;
+    let hasNew = false;
     list.forEach((it) => {
+      if (CX.newKeys && CX.newKeys.has(cxItemKey(it))) hasNew = true;
+      if (it.startAt && it.startAt > maxStart) maxStart = it.startAt;
+      if (typeof it.pos === 'number' && it.pos < minPos) minPos = it.pos;
       const mm = cxMinLeft(it);
       if (mm != null && (min == null || mm < min)) min = mm;
     });
-    out.push({ course: course, items: cxSortItems(list), min: min });
+    out.push({ course: course, items: cxSortItems(list), min: min, maxStart: maxStart, minPos: minPos, hasNew: hasNew });
   });
+  // 最新作业所在课程优先：新查出 > 有发布时间且最新 > 有倒计时（最急靠前）> 服务端发布位置靠前
   out.sort((a, b) => {
-    if (a.min == null && b.min == null) return a.course.localeCompare(b.course);
-    if (a.min == null) return 1;
-    if (b.min == null) return -1;
-    return a.min - b.min;
+    if (a.hasNew !== b.hasNew) return a.hasNew ? -1 : 1;
+    if (a.maxStart !== b.maxStart) return b.maxStart - a.maxStart;
+    if (a.min != null && b.min != null && a.min !== b.min) return a.min - b.min;
+    if ((a.min != null) !== (b.min != null)) return a.min != null ? -1 : 1;
+    if (a.minPos !== b.minPos) return a.minPos - b.minPos;
+    return a.course.localeCompare(b.course);
   });
   return out;
 }
@@ -5839,14 +5946,28 @@ function cxDueAt(sec) {
 
 function cxItemHtml(it, showCourse, showKind) {
   const min = cxMinLeft(it);
-  // 已经过点了（学习通还会在列表里留一阵，缓存也会留更久）——
-  // 这时候写「还剩 不到 1 分钟」还标红，是在催一件已经办不了的事。
-  const over = min != null && min < 0;
-  // 只有真·临近（一天以内）才标红。没倒计时的不标 —— 那不等于过期。
-  const urgent = min != null && min >= 0 && min <= 1440;
   const k = cxKindOf(it);
+  const over = k !== 'notice' && min != null && min < 0;
+  const urgent = !over && min != null && min >= 0 && min <= 1440;
+  const soon = !over && min != null && min > 1440 && min <= 4320;
   const link = it.url ? String(it.url) : '';
   const due = cxDueAt(it.endAt);
+  let whenHtml = '';
+  if (k === 'notice') {
+    const pub = cxSignWhen(it);
+    if (pub) whenHtml = '<span class="cx-when"><span class="cx-due">' + esc(pub) + '</span></span>';
+  } else if (min != null || due) {
+    whenHtml = '<span class="cx-when">' +
+      (over
+        ? '<span class="cx-l">已截止' + (due ? ' ' + due : '') + '</span>'
+        : min != null
+          ? '<span class="cx-l' + (urgent ? ' urgent' : (soon ? ' soon' : '')) + '">剩余 ' + cxLeft(min) + '</span>'
+          : '<span class="cx-l none">暂无剩余时间</span>') +
+      (!over && due ? '<span class="cx-due">截止 ' + due + '</span>' : '') +
+      '</span>';
+  } else {
+    whenHtml = '<span class="cx-when"><span class="cx-l none">无截止时间</span></span>';
+  }
   return '<div class="cx-item' + (link ? ' tap' : '') + (over ? ' cx-over' : '') + '"' +
     (link ? ' data-url="' + escAttr(link) + '"' +
             ' data-title="' + escAttr(it.title || '') + '"' : '') + '>' +
@@ -5857,35 +5978,8 @@ function cxItemHtml(it, showCourse, showKind) {
     esc(it.title) + '</div>' +
     '<div class="cx-m">' +
     (showCourse ? '<span class="cx-c">' + esc(it.course) + '</span>' : '') +
-    // 签到/讨论这类活动，学习通自己会给一句状态文字（「已签到」「待批阅」）。
-    // 有就带出来 —— 光看「还剩 12 分钟」分不清是要我去做还是我已经做完了。
     (it.status ? '<span class="cx-s">' + esc(it.status) + '</span>' : '') +
-    // 右边两行、共用一条右边缘：上面是还剩多久（会变，也是要判断的东西），
-    // 下面是绝对截止时间（2026-10-22 用户要求：「除了截止倒计时，也应该加一个
-    // 截止时间，不然不够直观」—— 光看「还剩 2 小时 10 分钟」得自己算到几点）。
-    // 不再给条目加左侧色条：那是 AI 生成页面的典型记号，而且把颜色花在了
-    // 边框（chrome）上。急不急由这个数字本身说，红色只落在这行字上。
-    // 🔴 通知不给时间位：它的 endTime 是**活动自己的生命周期终点**，不是待办截止。
-    //    照常渲染会变成「已截止 2025-09-30」，一条公告看着像漏了件事。
-    //    后端 parse_active 已经把 notice 的 endAt/leftMin 置空，这里再兜一层。
-    (k === 'notice'
-      ? ''
-      : (min != null || due
-        ? '<span class="cx-when">' +
-          (over
-            // 0.35.0：过点的把绝对时间**并进这一行**。
-            //    以前是两行（「已截止」/「截止 10-30 23:59」），一条过期的
-            //    作业跟明天要交的一样高 —— 用户原话「已经结束和完成的作业
-            //    不要显示这么高这么显眼」。
-            //    但不能把时间删掉：「我到底错过的是几点」是要看的东西。
-            //    并成一行，信息不丢，高度省一半。
-            ? '<span class="cx-l">已截止' + (due ? ' ' + due : '') + '</span>'
-            : min != null
-              ? '<span class="cx-l' + (urgent ? ' urgent' : '') + '">还剩 ' + cxLeft(min) + '</span>'
-              : '<span class="cx-l none">没写剩余时间</span>') +
-          (!over && due ? '<span class="cx-due">截止 ' + due + '</span>' : '') +
-          '</span>'
-        : '<span class="cx-when"><span class="cx-l none">没写截止时间</span></span>')) +
+    whenHtml +
     (link ? '<svg class="cx-go" viewBox="0 0 24 24" aria-hidden="true">' +
             '<path d="M9 6l6 6-6 6"/></svg>' : '') +
     '</div></div>';
@@ -6026,21 +6120,58 @@ function cxBind() {
         cxPaint();
         return;
       }
-      // 签到卡里的行也是同一种「点开详情」，所以一起收在这里。
+      if (e.target && e.target.closest && e.target.closest('#cxOverToggle')) {
+        CX.overOpen = !CX.overOpen;
+        cxPaint();
+        return;
+      }
+      const pbtn = e.target && e.target.closest ? e.target.closest('[data-prog-key]') : null;
+      if (pbtn) {
+        e.stopPropagation();
+        cxCheckCourseProgress(pbtn.dataset.progKey);
+        return;
+      }
       const el = e.target && e.target.closest
-        ? e.target.closest('.cx-item.tap, .cx-srow.tap') : null;
+        ? e.target.closest('.cx-item.tap, .cx-srow.tap, .cx-crow.tap') : null;
       if (el) cxOpenItem(el);
     });
   }
-  // 签到卡的「看全部」。展开状态存在 CX.signOpen 上 —— 重画时 DOM 会换掉。
+  if ($('cxSignToggle')) {
+    $('cxSignToggle').addEventListener('click', () => {
+      CFG.cxSignHide = !CFG.cxSignHide;
+      store.set(KEY.settings, CFG);
+      cxPaint();
+    });
+  }
+  if ($('cxSubSeg')) {
+    $('cxSubSeg').querySelectorAll('.seg-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        const tb = b.dataset.cxtab === 'courses' ? 'courses' : 'work';
+        if (tb === (CFG.cxTab === 'courses' ? 'courses' : 'work')) return;
+        CFG.cxTab = tb;
+        store.set(KEY.settings, CFG);
+        cxPaint();
+        if (tb === 'courses' && CX.data && !Array.isArray(CX.data.coursesList)) {
+          cxFetchCoursesOnly();
+        }
+      });
+    });
+  }
+  if ($('cxCoursesMore')) {
+    $('cxCoursesMore').addEventListener('click', () => {
+      CX.showAllCourses = !CX.showAllCourses;
+      cxPaint();
+    });
+  }
+  if ($('cxAllProgBtn')) {
+    $('cxAllProgBtn').addEventListener('click', cxCheckAllProgress);
+  }
   if ($('cxSignMore')) {
     $('cxSignMore').addEventListener('click', () => {
       CX.signOpen = !CX.signOpen;
       cxPaint();
     });
   }
-  // 「这次新查到 N 条」上的「知道了」：收起提示，也把条目的「新」标一起去掉。
-  // 两件事要一起做 —— 留着标记、只收起提示的话，用户会以为那些标还在提示什么。
   if ($('cxNewBarX')) {
     $('cxNewBarX').addEventListener('click', () => {
       CX.newKeys = null;
@@ -6053,22 +6184,19 @@ function cxBind() {
         const k = b.dataset.kind === 'all' ? 'all' : b.dataset.kind;
         if (k === (CFG.cxKind || 'all')) return;
         CFG.cxKind = k;
-        CX.showN = 4;          // 换了分类，首屏重新从 4 条开始
+        CX.showN = 8;
         store.set(KEY.settings, CFG);
         cxPaint();
       });
     });
   }
-  if ($('cxGroupSeg')) {
-    $('cxGroupSeg').querySelectorAll('.seg-btn').forEach((b) => {
-      b.addEventListener('click', () => {
-        const g = b.dataset.group === 'course' ? 'course' : 'all';
-        if (g === (CFG.cxGroup === 'course' ? 'course' : 'all')) return;
-        CFG.cxGroup = g;
-        CX.showN = 4;
-        store.set(KEY.settings, CFG);
-        cxPaint();
-      });
+  if ($('cxGroupBtn')) {
+    $('cxGroupBtn').addEventListener('click', () => {
+      const g = CFG.cxGroup === 'all' ? 'course' : 'all';
+      CFG.cxGroup = g;
+      CX.showN = 8;
+      store.set(KEY.settings, CFG);
+      cxPaint();
     });
   }
 }
@@ -6351,17 +6479,198 @@ function cxNewBarHtml() {
     '</div>';
 }
 
+/** 判断一条待办是否已过截止时间（通知不按截止算）。 */
+function cxIsOverItem(it) {
+  if (!it || cxKindOf(it) === 'notice') return false;
+  const m = cxMinLeft(it);
+  return m != null && m < 0;
+}
+
+function cxEffectiveAge(d) {
+  if (typeof CX.age === 'number' && CX.age >= 0) return CX.age;
+  if (d && d.at) return Math.max(0, Math.floor(Date.now() / 1000) - Number(d.at));
+  return -1;
+}
+
+function cxIsRecentCourse(c, nowSec) {
+  if (!c) return false;
+  if (c.inTimetable) return true;
+  if (c.latestAt && (nowSec - Number(c.latestAt)) <= 180 * 86400) return true;
+  if (c.createAt && (nowSec - Number(c.createAt)) <= 200 * 86400) return true;
+  if (!c.latestAt && !c.createAt) return true;
+  return false;
+}
+
+function cxCourseKeyOf(c) {
+  return String((c && c.courseId) || '') + ':' + String((c && c.classId) || '');
+}
+
+async function cxFetchCoursesOnly() {
+  if (CX.coursesLoading) return;
+  CX.coursesLoading = true;
+  cxPaint();
+  try {
+    const r = await api('/api/cx/courses', { activeNames: cxActiveNames() });
+    if (r.ok && Array.isArray(r.coursesList)) {
+      if (!CX.data) CX.data = { courses: r.coursesList.length, items: [], signs: [] };
+      CX.data.coursesList = r.coursesList;
+      CX.data.courses = r.coursesList.length;
+    } else if (r.error) {
+      toast(r.error);
+    }
+  } catch (e) {
+    toast('读取课程列表失败：' + e.message);
+  } finally {
+    CX.coursesLoading = false;
+    cxPaint();
+  }
+}
+
+async function cxCheckCourseProgress(key) {
+  const list = (CX.data && Array.isArray(CX.data.coursesList)) ? CX.data.coursesList : [];
+  const c = list.find((x) => cxCourseKeyOf(x) === key);
+  if (!c || CX.progBusy[key]) return;
+  CX.progBusy[key] = true;
+  cxPaint();
+  try {
+    const r = await api('/api/cx/progress', {
+      courseId: c.courseId, classId: c.classId, cpi: c.cpi || ''
+    });
+    if (!r.ok) {
+      toast(r.error || '读取进度失败');
+    } else {
+      c.progress = {
+        done: r.done, total: r.total, unfinish: r.unfinish, pct: r.pct, at: r.at
+      };
+    }
+  } catch (e) {
+    toast('查进度失败：' + e.message);
+  } finally {
+    delete CX.progBusy[key];
+    cxPaint();
+  }
+}
+
+async function cxCheckAllProgress() {
+  if (CX.allProgBusy) return;
+  const list = (CX.data && Array.isArray(CX.data.coursesList)) ? CX.data.coursesList : [];
+  if (!list.length) return;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const targets = CX.showAllCourses ? list : list.filter((c) => cxIsRecentCourse(c, nowSec));
+  if (!targets.length) return;
+  CX.allProgBusy = true;
+  cxPaint();
+  let okCount = 0;
+  let lastErr = '';
+  try {
+    for (let i = 0; i < targets.length; i++) {
+      const c = targets[i];
+      const key = cxCourseKeyOf(c);
+      CX.progBusy[key] = true;
+      cxPaint();
+      try {
+        const r = await api('/api/cx/progress', {
+          courseId: c.courseId, classId: c.classId, cpi: c.cpi || ''
+        });
+        if (r && r.ok) {
+          okCount++;
+          c.progress = {
+            done: r.done, total: r.total, unfinish: r.unfinish, pct: r.pct, at: r.at
+          };
+        } else if (r && r.needLogin) {
+          lastErr = r.error || '学习通登录已过期';
+          toast(lastErr);
+          break;
+        } else if (r && r.error) {
+          lastErr = r.error;
+        }
+      } catch (e) {
+        lastErr = e.message || '网络出错';
+      }
+      delete CX.progBusy[key];
+      if (i < targets.length - 1) await new Promise((r) => setTimeout(r, 220));
+    }
+    if (!okCount && lastErr) toast(lastErr);
+  } finally {
+    CX.allProgBusy = false;
+    cxPaint();
+  }
+}
+
+function cxCoursesViewHtml(d) {
+  const rawList = Array.isArray(d && d.coursesList) ? d.coursesList : null;
+  if (CX.coursesLoading && !rawList) {
+    return '<div class="card cx-emptycard"><p class="cx-note">正在读取学习通课程列表…</p></div>';
+  }
+  if (!rawList || !rawList.length) {
+    return '<div class="card cx-emptycard"><p class="cx-note">' +
+      '暂无课程详情缓存，点上方「重新检查」或切换到课程时自动拉取。</p></div>';
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const recent = rawList.filter((c) => cxIsRecentCourse(c, nowSec));
+  const older = rawList.filter((c) => !cxIsRecentCourse(c, nowSec));
+  const showing = CX.showAllCourses ? rawList : (recent.length ? recent : rawList);
+
+  let h = '<div class="cx-cbar">' +
+    '<span class="cx-csub">' +
+      (CX.showAllCourses
+        ? '全部课程 · ' + rawList.length + ' 门'
+        : '最近半年课程 · ' + showing.length + ' 门') +
+    '</span>' +
+  '</div>';
+
+  h += showing.map((c) => {
+    const key = cxCourseKeyOf(c);
+    const busy = !!CX.progBusy[key];
+    const p = c.progress;
+    const isOld = !cxIsRecentCourse(c, nowSec);
+    const aliasDiff = c.alias && c.alias !== c.title ? c.alias : '';
+    const link = c.url ? String(c.url) : '';
+    let progHtml = '';
+    if (busy) {
+      progHtml = '<button class="cx-pbtn" disabled>读取中…</button>';
+    } else if (p && typeof p.pct === 'number') {
+      if (p.total === 0) {
+        progHtml = '<button class="cx-ppill zero" data-prog-key="' + escAttr(key) + '">无任务点</button>';
+      } else if (p.pct >= 100) {
+        progHtml = '<button class="cx-ppill done" data-prog-key="' + escAttr(key) + '">已 100%</button>' +
+          '<span class="cx-psub">' + p.done + '/' + p.total + ' 任务点</span>';
+      } else {
+        progHtml = '<button class="cx-ppill" data-prog-key="' + escAttr(key) + '">' + p.pct + '%</button>' +
+          '<div class="cx-pbar"><i style="width:' + p.pct + '%"></i></div>' +
+          '<span class="cx-psub">' + p.done + '/' + p.total + '</span>';
+      }
+    } else {
+      progHtml = '<button class="cx-pbtn" data-prog-key="' + escAttr(key) + '">查进度</button>';
+    }
+    return '<div class="cx-crow' + (link ? ' tap' : '') + '"' +
+      (link ? ' data-url="' + escAttr(link) + '" data-title="' + escAttr(c.title || '') + '"' : '') + '>' +
+      '<div class="cx-cinfo">' +
+        '<div class="cx-cname">' + esc(c.title) + '</div>' +
+        '<div class="cx-cmeta">' +
+          '<span class="cx-ctag">' + (c.inTimetable ? '本学期' : (isOld ? '往期' : '近半年')) + '</span>' +
+          (aliasDiff ? '<span>' + esc(aliasDiff) + '</span>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="cx-cprog">' + progHtml + '</div>' +
+    '</div>';
+  }).join('');
+
+  if (older.length && recent.length) {
+    h += '<button class="cx-more" id="cxCoursesMore">' +
+      (CX.showAllCourses
+        ? '收起半年以前课程（' + older.length + ' 门）'
+        : '查看全部课程（另有 ' + older.length + ' 门更早课程）') +
+      '</button>';
+  }
+  return h;
+}
+
 function cxPaintTodo() {
   const s = CX.scan || {};
   const d = CX.data;
   let html = '';
 
-  // 🔴 2026-10-23 改：扫描时**不再盖掉已有数据**。
-  //    以前只要 state === 'scanning' 就把整个 #cxBody 换成一张进度卡，于是
-  //    「想看新发的作业」= 盯着进度条等 90 秒，这期间连旧列表都看不见。
-  //    用户原话：「学习通每次想看新发的作业都需要全量读取一遍，效率太低了」。
-  //    现在：有旧数据就照常显示（只在顶上挂一条细进度），扫完原地替换。
-  //    真没数据时才显示整块进度卡 —— 那种情况下本来也没有东西可看。
   const scanning = s.state === 'scanning';
 
   if (scanning && !d) {
@@ -6373,7 +6682,7 @@ function cxPaintTodo() {
         (s.course ? '（' + esc(s.course) + '）' : '') + '</p>' +
       '<div class="cx-bar"><i style="width:' + pct + '%"></i></div>' +
       (s.phase ? '<p class="cx-note">正在查：' + esc(s.phase) + '</p>' : '') +
-      '<p class="cx-note">大约要 1 分钟，可以先切到别的页，回来看进度。</p>' +
+      '<p class="cx-note">正并行读取近期课程任务，稍候片刻即可。</p>' +
       '</div>';
     $('cxBody').innerHTML = html;
     return;
@@ -6382,111 +6691,122 @@ function cxPaintTodo() {
   if (!d) {
     html =
       '<div class="card cx-login">' +
-      '<h2 class="cx-h">还没查过</h2>' +
+      '<h2 class="cx-h">学习通</h2>' +
       '<p class="cx-p">' +
-        (s.state === 'error' ? '上次出错：' + esc(s.err || '') + '。<br>' : '') +
-        '大约要 1 分钟。查完会存下来，下次打开直接看。</p>' +
+        (s.state === 'error' ? '<span class="cx-note err">上次出错：' + esc(s.err || '') + '。</span><br>' : '') +
+        '点击下方「检查一次」手动同步你的作业、签到与课程进度；查完后缓存在手机里，下次秒开。</p>' +
       cxRelinkHtml() +
-      '<button class="btn primary block" id="cxScan">检查一次</button>' +
-      '</div>' + cxFootHtml(false);
+      '<div class="cx-acts"><button class="btn primary" id="cxScan">检查一次</button>' +
+      '<button class="btn" id="cxOpen">打开学习通</button></div>' +
+      '</div>';
     $('cxBody').innerHTML = html;
     cxBind();
     return;
   }
 
-  // ---- 有数据 ----
+  // ---- 有数据：严格区分「当前有效待办」与「已截止未交」 ----
   const all = cxSortItems(Array.isArray(d.items) ? d.items : []);
-  const kind = cxKindFilter(all);
-  const items = kind === 'all' ? all : all.filter((it) => cxKindOf(it) === kind);
-  const group = CFG.cxGroup === 'course' ? 'course' : 'all';
+  const activeAll = all.filter((it) => !cxIsOverItem(it));
+  const overAll = all.filter((it) => cxIsOverItem(it));
+  const kind = cxKindFilter(activeAll);
+  const activeItems = kind === 'all' ? activeAll : activeAll.filter((it) => cxKindOf(it) === kind);
+  const overItems = kind === 'all' ? overAll : overAll.filter((it) => cxKindOf(it) === kind);
+  // 作业视图默认按课程分类划分；用户可随时点按钮切到按紧急度平铺
+  const group = CFG.cxGroup === 'all' ? 'all' : 'course';
+  const cxTab = CFG.cxTab === 'courses' ? 'courses' : 'work';
 
-  // 分类各有多少条，下面那排药丸上写着，不在这里重复。
-  const counts = cxKindCounts(all);
-  // 只有「混着好几类」才给每条挂分类标。全是作业的时候挂 4 个「作业」标
-  // 纯属噪声 —— 那本来就是绝大多数情况。
+  const counts = cxKindCounts(activeAll);
   const showKind = kind === 'all' &&
     CX_KINDS.filter((k) => counts[k] > 0).length > 1;
-  const dueN = (counts.work || 0) + (counts.exam || 0);
-  // 这次**没读到**的课。必须在算头部大字之前就拿到 —— 下面「都清了」和
-  // 「所有课的作业都交了」两句话都要先问它。
-  // 🔴 2026-10-27 修（南师侧同一处）：以前这两句话完全不管 failed，
-  //    于是「登录态过期、一门都没查成」的页面上会写着「都清了」，
-  //    紧接着下面又列出 20 门没查到 —— 两句话互相打架，而前一句是假话。
-  //    「没读到」被说成「没有」，正是这个产品最不能犯的错。
-  // ⚠️ noentry（课程页里根本没这个入口）不算没查成：多半是已结课归档。
-  //    算进来的话，学期中每门结课课都会让这句话天天挂着，
-  //    用户三天就学会无视它 —— 那比不提示更糟。
+  const dueN = (counts.work || 0) + (counts.exam || 0) + (counts.quiz || 0);
+
   const failed = Array.isArray(d.failed) ? d.failed : [];
-  const missedN = new Set(failed
-    .filter((f) => String(f.code || '') !== 'noentry')
+  const realFailed = failed.filter((f) => String(f.code || '') !== 'noentry');
+  const missedN = new Set(realFailed.map((f) => String(f.course || ''))).size;
+  const noEntryN = new Set(failed
+    .filter((f) => String(f.code || '') === 'noentry')
     .map((f) => String(f.course || ''))).size;
-  let headMain, headWord;
-  if (kind !== 'all') {
-    headMain = items.length;
-    headWord = ' 条' + CX_KIND_NAME[kind];
-  } else if (dueN) {
-    headMain = dueN;
-    headWord = ' 条要交';
-  } else if (all.length) {
-    headMain = all.length;
-    headWord = ' 条动态';
-  } else {
-    headMain = 0;
-    headWord = '';
-  }
-  // 签到已经从待办里摘出去了，所以「作业考试都清了」的时候 all 是空的。
-  // 这时候如果还有签到在等，头部不能写「都清了」—— 它会和下面那张
-  // 「2 个正在进行」的签到卡直接打架。
+
   const liveSigns = (Array.isArray(d.signs) ? d.signs : []).filter(cxSignOpen).length;
+  const effAge = cxEffectiveAge(d);
+  const ageText = effAge >= 0 ? (cxAgo(effAge) + '更新') : '尚无时间记录';
+
+  let heroTitle = '';
+  if (cxTab === 'work' && kind !== 'all') {
+    heroTitle = '<b>' + activeItems.length + '</b><span>条' + esc(CX_KIND_NAME[kind]) + '</span>';
+  } else if (dueN) {
+    heroTitle = '<b>' + dueN + '</b><span>项待提交</span>';
+  } else if (liveSigns) {
+    heroTitle = '<b>' + liveSigns + '</b><span>个签到进行中</span>';
+  } else if (activeAll.length) {
+    heroTitle = '<b>' + activeAll.length + '</b><span>条近期动态</span>';
+  } else if (missedN) {
+    heroTitle = '<span class="cx-hero-warn">部分课程未读到</span>';
+  } else {
+    heroTitle = '<span class="cx-hero-ok">近期任务已清</span>';
+  }
+
+  let heroSub = ageText + ' · 共 ' + (d.courses || 0) + ' 门课';
+  if (overAll.length && !dueN) heroSub += ' · ' + overAll.length + ' 条已截止';
 
   html = (scanning ? cxScanStripHtml(s) : '') + cxNewBarHtml() +
-    '<div class="cx-hd">' +
-    (headMain ? '<b>' + headMain + '</b>' + headWord
-              // 这里**不带数字**：下面那张签到卡第一行就写着「N 个正在进行」，
-              // 隔 40px 把同一个数字说两遍，看着像出了 bug。
-              : (liveSigns ? '签到在进行' : (missedN ? '没查全' : '都清了'))) +
-    '<span class="cx-hdm">' + cxAgo(CX.age) + '查的 · 共 ' + (d.courses || 0) + ' 门课</span>' +
+    '<div class="card cx-hero">' +
+      '<div class="cx-hero-top">' +
+        '<div class="cx-hero-main">' +
+          '<div class="cx-hero-num">' + heroTitle + '</div>' +
+          '<div class="cx-hero-sub">' + esc(heroSub) + '</div>' +
+        '</div>' +
+        '<div class="cx-hero-acts">' +
+          '<button class="cx-actbtn primary" id="cxScan"' + (scanning ? ' disabled' : '') + '>' +
+            (scanning ? '检查中…' : '重新检查') + '</button>' +
+          '<button class="cx-actbtn" id="cxOpen">打开学习通</button>' +
+        '</div>' +
+      '</div>' +
     '</div>';
 
-  // 🔴 这次没查成，但本机有上次的数据 —— 必须说清楚「下面是旧的」，
-  //    不然用户会以为这就是现在的状态，那比不显示更糟。
   if (s.state === 'error') {
-    html += '<p class="cx-note err">这次没查成：' + esc(s.err || '') +
-            '。下面这些是上次查到的。</p>' + cxRelinkHtml();
+    html += '<p class="cx-note err">本次更新未成功：' + esc(s.err || '') +
+            '。以下为上次缓存数据。</p>' + cxRelinkHtml();
   }
 
-  // 签到卡摆在数据头下面、分类药丸上面。
-  // 🔴 必须在 `if (all.length)` 外面：签到记录和「待办」是两回事 ——
-  //    作业全交了（all 为空）的时候，签到历史照样该看得见。
   html += cxSignCardHtml(d);
 
-  // 「N 门课已结课，这次没查」—— 摆在签到卡下面、列表上面。
-  // 放这里而不是塞进失败提示：它不是「出错了」，是「我们主动省了事」，
-  // 混在错误里会让人以为扫描坏了。
-  html += cxPausedHtml(d);
+  // 签到下面紧接全宽二分栏切换：[ 作业 | 课程 ]，点哪个下面全宽展开对应内容
+  html += '<div class="seg cx-seg cx-subseg" id="cxSubSeg">' +
+    '<button class="seg-btn' + (cxTab === 'work' ? ' on' : '') + '" data-cxtab="work">作业</button>' +
+    '<button class="seg-btn' + (cxTab === 'courses' ? ' on' : '') + '" data-cxtab="courses">课程</button>' +
+  '</div>';
 
-  if (all.length) {
-    html += cxCatsHtml(all);
-    html += '<div class="seg cx-seg cx-seg-mini" id="cxGroupSeg">' +
-      '<button class="seg-btn' + (group === 'all' ? ' on' : '') + '" data-group="all">按紧急度</button>' +
-      '<button class="seg-btn' + (group === 'course' ? ' on' : '') + '" data-group="course">按课程</button>' +
-      '</div>';
+  if (cxTab === 'courses') {
+    html += cxCoursesViewHtml(d);
+    $('cxBody').innerHTML = html;
+    cxBind();
+    return;
   }
 
-  // 0.33.0：首屏只铺前 `CX.showN` 条（默认 4）。
-  // 这一页天生是长列表（一条 83px），十条就 830px —— 不截的话必须滑。
-  // 截断只影响**渲染**，不动 items：分类计数、失败提示、跳过统计还是全量的。
-  const cap = Math.max(1, CX.showN || 4);
-  const shownItems = items.slice(0, cap);
+  // ---- 作业分栏（全宽展示） ----
+  if (activeAll.length) {
+    html += '<div class="cx-ctrlbar">' +
+      cxCatsHtml(activeAll) +
+      '<button class="cx-sortbtn' + (group === 'course' ? ' on' : '') + '" id="cxGroupBtn">' +
+        (group === 'course' ? '按课程' : '按紧急度') +
+      '</button>' +
+    '</div>';
+  }
 
-  if (!items.length) {
-    html += '<p class="cx-note">' +
-      (all.length ? '这一类里现在没有东西。'
-                  : (missedN
-                      ? '这次没查全（' + missedN + ' 门课没读到），所以不能说'
-                        + '「都交了」—— 没查到的课里可能有作业。'
-                      : '上次检查的时候，所有课的作业都交了，也没有待考的试。')) +
-      '</p>';
+  const cap = Math.max(1, CX.showN || 8);
+  const shownItems = activeItems.slice(0, cap);
+
+  if (!activeItems.length) {
+    html += '<div class="card cx-emptycard"><p class="cx-note">' +
+      (activeAll.length
+        ? '该分类下目前没有待办。'
+        : (missedN
+            ? '有 ' + missedN + ' 门课本次未成功读取，暂时无法确认是否全部完成。'
+            : (overAll.length
+                ? '当前没有待提交的作业或考试，' + overAll.length + ' 条已过期条目收在下方面板。'
+                : '上次检查时，所有课程的作业和考试均已完成。'))) +
+      '</p></div>';
   } else if (group === 'course') {
     html += '<div class="cx-list cx-list-page">' +
       cxGroupByCourse(shownItems).map((g) =>
@@ -6499,35 +6819,47 @@ function cxPaintTodo() {
     html += '<div class="cx-list cx-list-page">' +
       shownItems.map((it) => cxItemHtml(it, true, showKind)).join('') + '</div>';
   }
-  // 「还有 N 条」：说了还剩几条，而不是只说「展开」—— 数字让人知道
-  // 后面是 2 条还是 20 条，值不值得点。
-  if (items.length > shownItems.length) {
-    html += '<button class="cx-more" id="cxMore">还有 ' +
-      (items.length - shownItems.length) + ' 条没显示</button>';
+
+  if (activeItems.length > shownItems.length) {
+    html += '<button class="cx-more" id="cxMore">展开剩余 ' +
+      (activeItems.length - shownItems.length) + ' 条</button>';
   }
 
-  // 有课没查到时必须说出来，不能让人以为「全都查到了」。
-  // （`failed` 在函数开头就取好了 —— 头部那两句话要先问它。）
-  if (failed.length) html += cxFailHtml(failed);
+  if (overItems.length) {
+    html += '<div class="cx-overbox">' +
+      '<button class="cx-overbtn" id="cxOverToggle" aria-expanded="' + (CX.overOpen ? 'true' : 'false') + '">' +
+        '<span>已截止未完成 · <b>' + overItems.length + '</b> 条</span>' +
+        '<i>' + (CX.overOpen ? '收起' : '展开') + '</i>' +
+      '</button>' +
+      (CX.overOpen
+        ? '<div class="cx-overlist">' +
+          overItems.map((it) => cxItemHtml(it, true, showKind)).join('') +
+          '</div>'
+        : '') +
+      '</div>';
+  }
 
-  // 被筛掉的那些也要交代清楚。🔴 「没显示」不等于「不存在」——
-  //    已交/已结束/状态认不出来，三种原因分开说，别揉成一句。
-  //    只在「全部」里说：这些数字是整个扫描的全局统计，
-  //    摆在「只看考试」里会读成「考试里有 86 条已交」，那是错的。
-  //
-  // 0.39.1：只留「认不出的」。「已交或已考完 442 条、已结束 442 条」是
-  //    全库统计，对用户没有任何可做的事 —— 用户 2026-11-01：
-  //    「不应该有冗余的解释性文案」。认不出的那几条要留着：它是**不确定**，
-  //    不写出来就成了「悄悄丢掉」，两种性质完全不一样。
+  if (realFailed.length) html += cxFailHtml(realFailed);
+
+  const pausedList = Array.isArray(d.paused) ? d.paused : [];
   const sk = d.skipped || {};
-  if (kind === 'all') {
-    const odd = sk.odd || d.other || 0;
-    if (odd) {
-      html += '<p class="cx-note">还有 ' + odd + ' 条状态认不出，没列进来。</p>';
-    }
+  const footNotes = [];
+  if (kind === 'all' && (sk.odd || d.other)) {
+    footNotes.push('另有 ' + (sk.odd || d.other) + ' 条状态未能识别');
+  }
+  if (noEntryN > 0) {
+    footNotes.push(noEntryN + ' 门课未开通作业/考试板块');
+  }
+  if (pausedList.length || footNotes.length) {
+    html += '<p class="cx-note cx-quiet-foot">' +
+      (pausedList.length
+        ? '已略过 ' + pausedList.length + ' 门近期无动态课程 · <a href="#" id="cxAllScan">全部重查</a>' +
+          (footNotes.length ? ' · ' : '')
+        : '') +
+      esc(footNotes.join(' · ')) +
+      '</p>';
   }
 
-  html += cxFootHtml(true);
   $('cxBody').innerHTML = html;
   cxBind();
 }
@@ -7251,13 +7583,13 @@ window.appBack = function () {
  *    两边都是跨域请求。少了这个头，fetch 会静默失败，
  *    表现成「永远显示已是最新版本」—— 又是一个把错误说成事实的坑。
  */
-/* 🔴 0.1.12：自更新通道彻底关闭，不是「暂时禁用」。
- * 用户 2026-11-05 明确「不需要提供在线更新」，检查更新改为跳 GitHub Releases。
- * 这一段连同 checkUpdate / showUpdateSheet / 应用内下载器一起留作历史实现，
- * 但已无任何调用路径：UPD_SRC 为空、boot 不调 autoCheckUpdate()、
- * openUpdateSheet() 也不再调 checkUpdate()。别单独把它恢复 —— 那是产品决定。
- */
-const UPD_SRC = [];
+/* 自动更新清单源（纯 GitHub 方案，无需 Cloudflare）：
+   依次尝试 GitHub Pages（如已启用 /docs 或根目录）与 GitHub Raw（main / master 分支）。 */
+const UPD_SRC = [
+  'https://JOSNIPER.github.io/shengda-daxiaozhu/version.json',
+  'https://raw.githubusercontent.com/JOSNIPER/shengda-daxiaozhu/main/app/version.json',
+  'https://raw.githubusercontent.com/JOSNIPER/shengda-daxiaozhu/master/app/version.json',
+];
 // 频率 → 允许的间隔（秒）。always = 0，即每次打开都查。
 const UPD_FREQ_SEC = { always: 0, daily: 86400, weekly: 7 * 86400 };
 const UPD_FREQ_CN = { always: '每次打开', daily: '每天一次', weekly: '每周一次' };
@@ -7408,8 +7740,8 @@ let updDl = null;
  *     一秒内就开始出字节了 —— 8 秒一个字节都没有，就不是「慢」，是「不通」。
  *     分开以后最坏等待从 60 秒（两条线各 30）降到 20 秒左右。
  */
-const UPD_BOOT_MS = 8000;    // 入队后这么久一个字节都没下来 = 这条线路没起来
-const UPD_STALL_MS = 20000;  // 已经出过字节，之后再停这么久 = 真的断了
+const UPD_BOOT_MS = 18000;    // GitHub Releases 跳转握手较慢，给 18 秒起步窗口
+const UPD_STALL_MS = 25000;   // 出过字节后再停 25 秒才判断开
 
 
 /** 现查现用，不在模块加载时缓存 —— 网页版里这个对象永远不存在。 */
@@ -7435,14 +7767,14 @@ function nativeUpd() {
  * 记住用户手动选的那条 —— 他按过一次「换线路」，下次不该再按第二次。
  */
 const UPD_LINES = [
-  { id: 'cn', name: '国内线路', of: (info) => info.apk_cn },
-  { id: 'main', name: '主站', of: (info) => info.apk },
+  { id: 'main', name: 'GitHub 直连', of: (info) => info.apk },
+  { id: 'cn', name: '国内镜像', of: (info) => info.apk_cn },
 ];
 
-/** 当前该用哪条线路。没选过 / 存的值不认识 ⇒ 国内线路（用户定的默认）。 */
+/** 当前该用哪条线路。没有国内线路时默认 GitHub 直连。 */
 function updLineId() {
   const v = String(CFG.updLine || '');
-  return UPD_LINES.some((l) => l.id === v) ? v : 'cn';
+  return UPD_LINES.some((l) => l.id === v) ? v : 'main';
 }
 
 /** 排好的线路：**选过的那条在最前**，其余按 UPD_LINES 顺序兜底。
@@ -7910,30 +8242,39 @@ const UPD_HOME = 'https://johan.ccwu.cc/';
  */
 function openUpdateSheet() {
   const links = [
-    { id: 'updRepo', k: '项目仓库', u: UPD_REPO },
+    { id: 'updRepo', k: '项目仓库（GitHub）', u: UPD_REPO },
     { id: 'updHome', k: '个人网页', u: UPD_HOME },
   ];
+  const autoOn = CFG.updOn !== false;
   $('sheetBody').innerHTML =
-    '<div class="sh-title">检查更新</div>' +
-    '<div class="sh-sub">当前版本 v' + esc(APP_VERSION) + ' · 不在应用内更新</div>' +
-    '<p class="tip note">新版发布在 GitHub Releases。点下面的按钮直接跳过去看，' +
-      '需要升级时自己下载 APK 安装；本应用不会在后台检查或下载更新。</p>' +
-    '<div class="setrows">' +
+    '<div class="sh-title">关于与更新</div>' +
+    '<div class="sh-sub">达小助 v' + esc(APP_VERSION) + '（build ' + APP_CODE + '）· ' +
+      esc(updAgo(CFG.updLast)) + '</div>' +
+    '<div class="upd-row">' +
+      '<div class="upd-row-text"><b>启动自动检查</b><span>每天最多检查一次 GitHub 新版本</span></div>' +
+      '<button class="upd-tog' + (autoOn ? ' on' : '') + '" id="updAutoTog" type="button" aria-pressed="' +
+        (autoOn ? 'true' : 'false') + '">' + (autoOn ? '已开启' : '已关闭') + '</button>' +
+    '</div>' +
+    '<div class="upd-links">' +
       links.map((x) =>
         '<button class="sh-link" id="' + x.id + '" type="button">' +
-          '<span class="sk">' + esc(x.k) + '</span>' +
-          '<span class="sl">' + esc(x.u) + '</span>' +
+          '<div class="upd-link-main">' +
+            '<span class="sk">' + esc(x.k) + '</span>' +
+            '<span class="sl">' + esc(x.u) + '</span>' +
+          '</div>' +
+          '<svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>' +
         '</button>').join('') +
     '</div>' +
-    '<div class="sheetbtns"><button class="btn primary" id="updGo">去 GitHub 查看最新版</button></div>' +
-    '<p class="tip note" id="updTip"></p>';
+    '<p class="tip note" id="updTip"></p>' +
+    '<div class="sheetbtns">' +
+      '<button class="btn" id="updGo">前往 GitHub</button>' +
+      '<button class="btn primary" id="updCheck">检查更新</button>' +
+    '</div>';
   $('sheetMask').hidden = false;
 
   const go = (url) => {
     $('updTip').textContent = '';
     $('updTip').classList.remove('bad');
-    // openExternal：APK 走系统浏览器（绕开 WebView 的混合内容限制），
-    // 网页版新开标签页。两头都打不开时把地址摊出来，让人还能手抄。
     if (!openExternal(url)) {
       $('updTip').textContent = '没打开浏览器，可以手动复制这个地址：' + url;
       $('updTip').classList.add('bad');
@@ -7944,6 +8285,44 @@ function openUpdateSheet() {
     $(x.id).addEventListener('click', () => go(x.u));
   });
   $('updGo').addEventListener('click', () => go(UPD_RELEASES));
+  $('updAutoTog').addEventListener('click', () => {
+    const next = CFG.updOn === false;
+    CFG.updOn = next;
+    store.set(KEY.settings, CFG);
+    const b = $('updAutoTog');
+    if (b) {
+      b.classList.toggle('on', next);
+      b.setAttribute('aria-pressed', next ? 'true' : 'false');
+      b.textContent = next ? '已开启' : '已关闭';
+    }
+  });
+  $('updCheck').addEventListener('click', async () => {
+    const btn = $('updCheck');
+    const tip = $('updTip');
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = '检查中…';
+    if (tip) { tip.classList.remove('bad'); tip.textContent = '正在连接 GitHub 查询版本清单…'; }
+    const res = await checkUpdate(true);
+    if (!$('updCheck')) return; // 已跳转 showUpdateSheet
+    btn.disabled = false;
+    btn.textContent = '检查更新';
+    if (!res.ok) {
+      if (tip) {
+        tip.classList.add('bad');
+        tip.textContent = (res.error || '暂时连不上 GitHub') + '，可点左侧「前往 GitHub」手动查看。';
+      }
+      return;
+    }
+    if (!res.newer) {
+      const sub = $('sheetBody') && $('sheetBody').querySelector('.sh-sub');
+      if (sub) sub.textContent = '达小助 v' + APP_VERSION + '（build ' + APP_CODE + '）· 刚刚检查过';
+      if (tip) {
+        tip.classList.remove('bad');
+        tip.textContent = '已是最新版本（v' + APP_VERSION + '）';
+      }
+    }
+  });
 }
 
 /** 打开 App 时按设置自动查一次。
@@ -9016,9 +9395,7 @@ async function boot() {
     renderCalendar();
   });
   probeBound();                              // 不 await：别挡住首屏
-  // 🔴 0.1.12：不做应用内检查更新。新版本请走「我的 → 检查更新」里的
-  //    GitHub Releases 外链，这里保持注释状态，不再有后台网络请求。
-  // autoCheckUpdate();
+  autoCheckUpdate();
   // 公告：先把本机那份摆好（立刻有内容），需要新鲜就顺手刷一次 ——
   // 这就是「点打开软件自动更新公告」。同样不 await。
   enterNotice();
@@ -9037,5 +9414,492 @@ async function boot() {
     } catch (e) { /* 静默失败 */ }
   }
 }
+
+/* ================================================================
+ * 自定义课程 / 自定义事件
+ * ----------------------------------------------------------------
+ * 两类条目共用一套底部弹层（#sheetMask/#sheetBody）：
+ *   - 自定义课程（zt.customCourses）：按指定周次重复出现
+ *   - 自定义事件（zt.customEvents）：单次，只在某一周
+ *
+ * 双击课表空白格 → openCustomSheet(day, period, week)
+ * 点击自定义块   → openCustomSheet(day, period, week, existing)
+ * ================================================================ */
+
+/** 生成唯一 id */
+function customId(prefix) {
+  return prefix + '_' + Date.now() + '_' + Math.floor(Math.random() * 9999);
+}
+
+/** 读取所有自定义课程 */
+function getCustomCourses() { return store.get(KEY.customCourses, []); }
+/** 读取所有自定义事件 */
+function getCustomEvents()  { return store.get(KEY.customEvents, []); }
+
+/** 保存自定义课程列表 */
+function saveCustomCourses(list) { store.set(KEY.customCourses, list); }
+/** 保存自定义事件列表 */
+function saveCustomEvents(list)  { store.set(KEY.customEvents, list); }
+
+/* ---------- 周次选择器 HTML ----------
+ * 以 chip 形式列出 1~totalWeeks()，可多选。
+ * selected: number[]  当前选中的周次
+ */
+function weekChipsHtml(selected, containerId) {
+  const total = totalWeeks();
+  const sel = new Set(selected || []);
+  let html = '<div class="cu-wkchips" id="' + containerId + '">';
+  for (let w = 1; w <= total; w++) {
+    html += '<button type="button" class="cu-wkchip' + (sel.has(w) ? ' on' : '') +
+            '" data-w="' + w + '">' + w + '</button>';
+  }
+  html += '</div>';
+  return html;
+}
+
+/* ---------- 节次选择器 HTML ----------
+ * 一行数字 chip，1~unitCount，可多选（连续选定为一节课的 span）。
+ * selected: number[]（0-based period 列表）
+ */
+function periodChipsHtml(selected, containerId) {
+  const units = curTT().unitCount || 10;
+  const sel = new Set(selected || []);
+  let html = '<div class="cu-wkchips" id="' + containerId + '">';
+  for (let p = 0; p < units; p++) {
+    html += '<button type="button" class="cu-wkchip' + (sel.has(p) ? ' on' : '') +
+            '" data-p="' + p + '">第' + (p + 1) + '节</button>';
+  }
+  html += '</div>';
+  return html;
+}
+
+/* ---------- 色板 HTML ---------- */
+function colorPaletteHtml(curColor, roleId) {
+  const colors = MACARON.concat(['#b2b2b2', '#ffffff']);
+  return '<div class="cu-palette" id="' + roleId + '">' +
+    colors.map((h) =>
+      '<button type="button" class="cu-dot' + (curColor === h ? ' on' : '') +
+      '" data-c="' + h + '" style="background:' + h + '"></button>'
+    ).join('') +
+  '</div>';
+}
+
+/* ---------- 建立弹层内事件代理 ----------
+ * chip 多选（周次/节次）和色板选色都在这里响应。
+ */
+function bindCustomSheetEvents(sheetBody) {
+  sheetBody.addEventListener('click', (e) => {
+    // 周次 chip 多选
+    const wkChip = e.target.closest('.cu-wkchip[data-w]');
+    if (wkChip) {
+      wkChip.classList.toggle('on');
+      return;
+    }
+    // 节次 chip 多选
+    const pChip = e.target.closest('.cu-wkchip[data-p]');
+    if (pChip) {
+      pChip.classList.toggle('on');
+      return;
+    }
+    // 色板
+    const dot = e.target.closest('.cu-dot[data-c]');
+    if (dot) {
+      const palette = dot.closest('.cu-palette');
+      if (palette) palette.querySelectorAll('.cu-dot').forEach((d) => d.classList.remove('on'));
+      dot.classList.add('on');
+      return;
+    }
+    // 课程/事件类型切换 chip
+    const typChip = e.target.closest('.cu-typchip[data-type]');
+    if (typChip) {
+      const container = typChip.closest('[data-cu-form]');
+      if (!container) return;
+      container.querySelectorAll('.cu-typchip').forEach((c) => c.classList.remove('on'));
+      typChip.classList.add('on');
+      const isCourse = typChip.dataset.type === 'course';
+      const courseOnly = container.querySelectorAll('.cu-course-only');
+      const eventOnly  = container.querySelectorAll('.cu-event-only');
+      courseOnly.forEach((el) => { el.style.display = isCourse ? '' : 'none'; });
+      eventOnly.forEach((el)  => { el.style.display = isCourse ? 'none' : ''; });
+      return;
+    }
+    // 「持续几周」/ 「指定周次」模式切换
+    const durChip = e.target.closest('.cu-durchip[data-dur]');
+    if (durChip) {
+      const form = durChip.closest('[data-cu-form]');
+      if (!form) return;
+      form.querySelectorAll('.cu-durchip').forEach((c) => c.classList.remove('on'));
+      durChip.classList.add('on');
+      const isRange = durChip.dataset.dur === 'range';
+      const durationRow = form.querySelector('.cu-dur-row');
+      const specificRow = form.querySelector('.cu-spec-row');
+      if (durationRow) durationRow.style.display = isRange ? '' : 'none';
+      if (specificRow) specificRow.style.display = isRange ? 'none' : '';
+      return;
+    }
+  });
+}
+
+/* ---------- 收集表单数据 ---------- */
+function collectCustomForm(sheetBody) {
+  const form = sheetBody.querySelector('[data-cu-form]');
+  if (!form) return null;
+
+  const typeChip = form.querySelector('.cu-typchip.on');
+  const type = typeChip ? typeChip.dataset.type : 'event';
+
+  const name  = (form.querySelector('#cu-name')  || {}).value  || '';
+  const room  = (form.querySelector('#cu-room')  || {}).value  || '';
+  const teacher = (form.querySelector('#cu-teacher') || {}).value || '';
+  const note  = (form.querySelector('#cu-note')  || {}).value  || '';
+  const emoji = (form.querySelector('#cu-emoji') || {}).value  || '';
+
+  // 节次（0-based）
+  const selPeriods = [...form.querySelectorAll('.cu-wkchip[data-p].on')]
+    .map((b) => parseInt(b.dataset.p)).sort((a, b) => a - b);
+
+  // 色板
+  const colorDot = form.querySelector('.cu-palette .cu-dot.on');
+  const color = colorDot ? colorDot.dataset.c : MACARON[0];
+
+  if (!name.trim()) return null;    // 名称必填
+
+  if (type === 'course') {
+    // 周次：先判断模式
+    const durChip = form.querySelector('.cu-durchip.on');
+    const mode = durChip ? durChip.dataset.dur : 'range';
+    let weeks = [];
+    if (mode === 'range') {
+      const fromEl = form.querySelector('#cu-wk-from');
+      const toEl   = form.querySelector('#cu-wk-to');
+      const parity = (form.querySelector('#cu-parity') || {}).value || 'all';
+      let from = parseInt((fromEl || {}).value) || 1;
+      let to   = parseInt((toEl   || {}).value) || totalWeeks();
+      if (from > to) [from, to] = [to, from];
+      for (let w = from; w <= to; w++) {
+        if (parity === 'odd'  && w % 2 === 0) continue;
+        if (parity === 'even' && w % 2 === 1) continue;
+        weeks.push(w);
+      }
+    } else {
+      weeks = [...form.querySelectorAll('.cu-wkchip[data-w].on')]
+        .map((b) => parseInt(b.dataset.w)).sort((a, b) => a - b);
+    }
+    if (!weeks.length) weeks = [currentWeek()];
+    return { type: 'course', name: name.trim(), room, teacher, emoji, color, weeks, periods: selPeriods };
+  } else {
+    // 单次事件：只在某一周
+    const wkEl  = form.querySelector('#cu-ev-week');
+    const week  = parseInt((wkEl || {}).value) || currentWeek();
+    return { type: 'event', name: name.trim(), note, emoji, color, week, periods: selPeriods };
+  }
+}
+
+/* ---------- 主弹层函数 ---------- */
+/**
+ * @param {number} day     0=周一 … 6=周日
+ * @param {number} period  0-based 节次（双击的起始格）
+ * @param {number} week    当前周
+ * @param {object|null} existing  编辑已有条目时传入原始对象
+ */
+function openCustomSheet(day, period, week, existing) {
+  const isEdit   = !!existing;
+  const isCourse = isEdit ? existing.type === 'course' : true;  // 默认课程模式
+  const tw = totalWeeks();
+
+  // 节次默认：双击的格子，或已有的节次
+  const defPeriods = isEdit
+    ? (existing.periods || [existing.period].filter((x) => x != null))
+    : [period];
+
+  // 周次默认（课程模式）
+  const defWeeks = isEdit && isCourse
+    ? (existing.weeks || [week])
+    : [week];
+
+  // 周次范围默认
+  const defFrom  = defWeeks.length ? Math.min(...defWeeks) : week;
+  const defTo    = defWeeks.length ? Math.max(...defWeeks) : week;
+
+  // 判断是否是奇偶模式（已有条目）
+  let defParity = 'all';
+  if (isEdit && isCourse && existing.weeks && existing.weeks.length > 1) {
+    const all = existing.weeks.every((w) => w % 2 === 1);
+    const eve = existing.weeks.every((w) => w % 2 === 0);
+    if (all) defParity = 'odd';
+    else if (eve) defParity = 'even';
+  }
+
+  // 默认模式：编辑时若周次列表不连续则用「指定周次」，否则用「起止+奇偶」
+  let defDurMode = 'range';
+  if (isEdit && isCourse && existing.weeks) {
+    const sorted = [...existing.weeks].sort((a, b) => a - b);
+    // 判断连续性（考虑单/双周）
+    const diffs = sorted.slice(1).map((w, i) => w - sorted[i]);
+    const stepVal = diffs[0] || 1;
+    const irregular = diffs.some((d) => d !== stepVal) || (stepVal !== 1 && stepVal !== 2);
+    if (irregular) defDurMode = 'specific';
+  }
+
+  const isEv = !isCourse;
+
+  $('sheetBody').innerHTML =
+    '<div data-cu-form="1">' +
+    // ---- 类型切换 chip
+    '<div class="cu-typrow">' +
+      '<button type="button" class="cu-typchip' + (!isEv ? ' on' : '') + '" data-type="course">📚 自定义课程</button>' +
+      '<button type="button" class="cu-typchip' +  (isEv ? ' on' : '') + '" data-type="event">📌 临时事件</button>' +
+    '</div>' +
+
+    // ---- 通用字段
+    '<div class="cu-fields">' +
+      '<label class="cu-label">名称 <span class="cu-req">*</span></label>' +
+      '<div class="cu-nameline">' +
+        '<input class="cu-emoji-inp" id="cu-emoji" type="text" maxlength="2" placeholder="🏃" value="' +
+          escAttr((existing && existing.emoji) || '') + '">' +
+        '<input class="cu-inp" id="cu-name" type="text" maxlength="30" placeholder="课名 / 事件名称" value="' +
+          escAttr((existing && existing.name) || '') + '">' +
+      '</div>' +
+
+      // 课程专属字段
+      '<div class="cu-course-only"' + (isEv ? ' style="display:none"' : '') + '>' +
+        '<label class="cu-label">地点</label>' +
+        '<input class="cu-inp" id="cu-room" type="text" maxlength="30" placeholder="如：综合楼 303" value="' +
+          escAttr((existing && existing.room) || '') + '">' +
+        '<label class="cu-label">老师</label>' +
+        '<input class="cu-inp" id="cu-teacher" type="text" maxlength="20" placeholder="选填" value="' +
+          escAttr((existing && existing.teacher) || '') + '">' +
+      '</div>' +
+
+      // 事件专属字段
+      '<div class="cu-event-only"' + (!isEv ? ' style="display:none"' : '') + '>' +
+        '<label class="cu-label">备注</label>' +
+        '<input class="cu-inp" id="cu-note" type="text" maxlength="60" placeholder="选填" value="' +
+          escAttr((existing && existing.note) || '') + '">' +
+      '</div>' +
+    '</div>' +
+
+    // ---- 节次
+    '<div class="cu-section">' +
+      '<div class="cu-seclab">上课节次</div>' +
+      periodChipsHtml(defPeriods, 'cu-periods') +
+    '</div>' +
+
+    // ---- 周次（课程）
+    '<div class="cu-section cu-course-only"' + (isEv ? ' style="display:none"' : '') + '>' +
+      '<div class="cu-seclab">上课周次</div>' +
+      '<div class="cu-durrow">' +
+        '<button type="button" class="cu-durchip' + (defDurMode === 'range' ? ' on' : '') + '" data-dur="range">起止范围</button>' +
+        '<button type="button" class="cu-durchip' + (defDurMode === 'specific' ? ' on' : '') + '" data-dur="specific">指定周次</button>' +
+      '</div>' +
+      // 起止范围模式
+      '<div class="cu-dur-row"' + (defDurMode !== 'range' ? ' style="display:none"' : '') + '>' +
+        '<div class="cu-rangerow">' +
+          '<span class="cu-rangelabel">第</span>' +
+          '<input class="cu-num-inp" id="cu-wk-from" type="number" min="1" max="' + tw + '" value="' + defFrom + '">' +
+          '<span class="cu-rangelabel">周 到 第</span>' +
+          '<input class="cu-num-inp" id="cu-wk-to" type="number" min="1" max="' + tw + '" value="' + defTo + '">' +
+          '<span class="cu-rangelabel">周</span>' +
+        '</div>' +
+        '<div class="cu-rangerow cu-parityrow">' +
+          '<select class="cu-sel" id="cu-parity">' +
+            '<option value="all"' + (defParity === 'all'  ? ' selected' : '') + '>每周</option>' +
+            '<option value="odd"' + (defParity === 'odd'  ? ' selected' : '') + '>单周</option>' +
+            '<option value="even"'+ (defParity === 'even' ? ' selected' : '') + '>双周</option>' +
+          '</select>' +
+        '</div>' +
+      '</div>' +
+      // 指定周次模式
+      '<div class="cu-spec-row"' + (defDurMode !== 'specific' ? ' style="display:none"' : '') + '>' +
+        weekChipsHtml(defWeeks, 'cu-weeks') +
+      '</div>' +
+    '</div>' +
+
+    // ---- 周次（事件：单选，显示为下拉）
+    '<div class="cu-section cu-event-only"' + (!isEv ? ' style="display:none"' : '') + '>' +
+      '<div class="cu-seclab">在哪一周</div>' +
+      '<div class="cu-rangerow">' +
+        '<span class="cu-rangelabel">第</span>' +
+        '<input class="cu-num-inp" id="cu-ev-week" type="number" min="1" max="' + tw + '" value="' +
+          ((isEdit && existing.week) || week) + '">' +
+        '<span class="cu-rangelabel">周</span>' +
+      '</div>' +
+    '</div>' +
+
+    // ---- 色板
+    '<div class="cu-section">' +
+      '<div class="cu-seclab">颜色</div>' +
+      colorPaletteHtml((existing && existing.color) || MACARON[0], 'cu-palette') +
+    '</div>' +
+
+    // ---- 操作按钮
+    '<div class="sheetbtns">' +
+      (isEdit
+        ? '<button class="btn danger" id="cuDel">删除</button>'
+        : '<button class="btn" id="cuCancel">取消</button>') +
+      '<button class="btn primary" id="cuSave">保存</button>' +
+    '</div>' +
+    '</div>';
+
+  $('sheetMask').hidden = false;
+  bindCustomSheetEvents($('sheetBody'));
+
+  // 保存
+  $('cuSave').addEventListener('click', () => {
+    const data = collectCustomForm($('sheetBody'));
+    if (!data) { toast('请填写名称'); return; }
+
+    if (data.type === 'course') {
+      let list = getCustomCourses();
+      if (isEdit && existing.id) {
+        list = list.filter((c) => c.id !== existing.id);
+      }
+      list.push({
+        id:        (isEdit && existing.id) || customId('cc'),
+        type:      'course',
+        name:      data.name,
+        room:      data.room,
+        teacher:   data.teacher,
+        emoji:     data.emoji,
+        color:     data.color,
+        day:       day,
+        periods:   data.periods.length ? data.periods : [period],
+        weeks:     data.weeks,
+        createdAt: (isEdit && existing.createdAt) || Date.now(),
+        updatedAt: Date.now(),
+      });
+      saveCustomCourses(list);
+    } else {
+      let list = getCustomEvents();
+      if (isEdit && existing.id) {
+        list = list.filter((c) => c.id !== existing.id);
+      }
+      list.push({
+        id:        (isEdit && existing.id) || customId('ce'),
+        type:      'event',
+        name:      data.name,
+        note:      data.note,
+        emoji:     data.emoji,
+        color:     data.color,
+        day:       day,
+        periods:   data.periods.length ? data.periods : [period],
+        week:      data.week,
+        createdAt: (isEdit && existing.createdAt) || Date.now(),
+        updatedAt: Date.now(),
+      });
+      saveCustomEvents(list);
+    }
+
+    closeSheet();
+    renderSchedule();
+    toast(isEdit ? '已更新' : '已添加');
+  });
+
+  // 取消
+  if ($('cuCancel')) $('cuCancel').addEventListener('click', closeSheet);
+
+  // 删除
+  if ($('cuDel')) {
+    $('cuDel').addEventListener('click', async () => {
+      const yes = await askConfirm('删除这条记录', existing.name, '删除');
+      if (!yes) return;
+      if (existing.type === 'course') {
+        saveCustomCourses(getCustomCourses().filter((c) => c.id !== existing.id));
+      } else {
+        saveCustomEvents(getCustomEvents().filter((c) => c.id !== existing.id));
+      }
+      renderSchedule();
+      toast('已删除');
+    });
+  }
+}
+
+/* ---------- 在 buildWeekGrid 结果里追加自定义块 ----------
+ * 在 renderSchedule → buildWeekGrid 返回 grid 后调用。
+ */
+function appendCustomBlocks(grid, week, cols) {
+  const units = curTT().unitCount || 10;
+  const frag  = document.createDocumentFragment();
+
+  function makeBlock(item, isCourse) {
+    const ci = cols.indexOf(item.day);
+    if (ci < 0) return;
+
+    const periods = (item.periods || []).slice().sort((a, b) => a - b);
+    if (!periods.length) return;
+
+    // 合并连续节次为一个块（允许不连续时拆成多块）
+    let groups = [];
+    let cur = [periods[0]];
+    for (let i = 1; i < periods.length; i++) {
+      if (periods[i] === cur[cur.length - 1] + 1) { cur.push(periods[i]); }
+      else { groups.push(cur); cur = [periods[i]]; }
+    }
+    groups.push(cur);
+
+    groups.forEach((grp) => {
+      const startP = grp[0];
+      const span   = grp.length;
+      if (startP >= units) return;
+
+      const blk = document.createElement('div');
+      const cls = isCourse ? 'cu-block-course' : 'cu-block-event';
+      const heightCls = span >= 4 ? ' tall xtall' : (span >= 2 ? ' tall' : ' one');
+      blk.className = 'g-block ' + cls + heightCls;
+      blk.style.background = item.color || MACARON[0];
+      blk.style.gridRow    = (startP + 2) + ' / span ' + span;
+      blk.style.gridColumn = (ci + 1);
+
+      const label = (item.emoji ? item.emoji + ' ' : '') + esc(item.name);
+      let foot = '';
+      if (item.room) foot += '<div class="br">@' + esc(item.room) + '</div>';
+      if (item.teacher) foot += '<div class="bt">' + esc(item.teacher) + '</div>';
+      blk.innerHTML = '<div class="bn">' + label + '</div>' + foot;
+
+      blk.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openCustomSheet(item.day, startP, week, item);
+      });
+      frag.appendChild(blk);
+    });
+  }
+
+  getCustomCourses().forEach((c) => {
+    if ((c.weeks || []).includes(week)) makeBlock(c, true);
+  });
+  getCustomEvents().forEach((c) => {
+    if (c.week === week) makeBlock(c, false);
+  });
+
+  grid.appendChild(frag);
+}
+
+/* ---------- 双击空白格触发 ----------
+ * 挂在 wkTrack 上，委托到 .g-cell。
+ * 节次和星期几从 g-cell 的 gridRow/gridColumn 读。
+ */
+(function bindCustomDblTap() {
+  // wkTrack 还没渲染，用事件委托挂到 document 上，限定在 #page-schedule 范围内
+  document.addEventListener('dblclick', (e) => {
+    if (CUR_PAGE !== 'schedule') return;
+    const cell = e.target && e.target.closest ? e.target.closest('.g-cell') : null;
+    if (!cell) return;
+    // 计算 day / period（从 inline style 读；gridColumn 是 1-based）
+    const colStyle = parseInt(cell.style.gridColumn) || 0;
+    const rowStyle = parseInt(cell.style.gridRow) || 0;
+    if (!colStyle || !rowStyle) return;
+
+    const grid = cell.closest('.grid');
+    if (!grid) return;
+    const days = parseInt(grid.style.getPropertyValue('--days')) || 7;
+    const cols = visibleDays().slice(0, days);
+    const day    = cols[colStyle - 1];
+    const period = rowStyle - 2;   // gridRow 第 2 行 = period 0
+
+    if (day == null || period < 0) return;
+    const week = CFG.week || currentWeek();
+    openCustomSheet(day, period, week, null);
+  });
+})();
 
 boot();

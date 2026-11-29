@@ -130,6 +130,7 @@ public final class CxNet {
                 try {
                     HttpCookie ck = new HttpCookie(name, val);
                     String dom = o.optString("domain", "");
+                    if ("chaoxing.com".equalsIgnoreCase(dom)) dom = ".chaoxing.com";
                     if (!dom.isEmpty()) ck.setDomain(dom);
                     String p = o.optString("path", "/");
                     ck.setPath(p.isEmpty() ? "/" : p);

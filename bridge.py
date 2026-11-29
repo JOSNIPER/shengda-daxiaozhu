@@ -957,6 +957,69 @@ class Handler(SimpleHTTPRequestHandler):
             self._json({"ok": True})
             return
 
+        if path == "/api/cx/courses":
+            cx0 = get_cx()
+            try:
+                rows = chaoxing.unique_courses(cx0.courses())
+                white = chaoxing._norm_names(data.get("activeNames") or [])
+                prev_d = chaoxing.cache_get() or {}
+                prev_map = {
+                    chaoxing.rest_key(pc.get("courseId"), pc.get("classId")): pc
+                    for pc in (prev_d.get("coursesList") or [])
+                    if isinstance(pc, dict)
+                }
+                out_list = []
+                for rc in rows:
+                    rk = chaoxing.rest_key(rc.get("courseId"), rc.get("classId"))
+                    old = prev_map.get(rk) or {}
+                    out_list.append({
+                        "courseId": rc.get("courseId"),
+                        "classId": rc.get("classId"),
+                        "cpi": rc.get("cpi"),
+                        "title": rc.get("title"),
+                        "alias": rc.get("alias") or "",
+                        "schoolId": rc.get("schoolId") or "",
+                        "createAt": rc.get("createAt") or old.get("createAt"),
+                        "latestAt": old.get("latestAt") or rc.get("createAt"),
+                        "inTimetable": (chaoxing._in_white(rc.get("title"), white)
+                                        if white else bool(old.get("inTimetable"))),
+                        "url": chaoxing.COURSE_PAGE % (
+                            rc.get("courseId"), rc.get("classId"), rc.get("cpi") or ""),
+                        "progress": old.get("progress"),
+                    })
+                if prev_d:
+                    prev_d["coursesList"] = out_list
+                    chaoxing.cache_set(prev_d, at=prev_d.get("at"))
+                    save_cx_cache()
+                self._json({"ok": True, "coursesList": out_list})
+            except chaoxing.CxError as exc:
+                self._json({"ok": False, "error": str(exc),
+                            "kind": exc.kind or "net",
+                            "needLogin": (exc.kind == "auth")})
+            return
+
+        if path == "/api/cx/progress":
+            cx0 = get_cx()
+            try:
+                res = cx0.course_progress(data or {})
+                cached = chaoxing.cache_get()
+                if cached and isinstance(cached.get("coursesList"), list):
+                    pk = chaoxing.rest_key(res.get("courseId"), res.get("classId"))
+                    for pc in cached["coursesList"]:
+                        if chaoxing.rest_key(pc.get("courseId"), pc.get("classId")) == pk:
+                            pc["progress"] = {
+                                "done": res["done"], "total": res["total"],
+                                "unfinish": res["unfinish"], "pct": res["pct"], "at": res["at"]
+                            }
+                    chaoxing.cache_set(cached, at=cached.get("at"))
+                    save_cx_cache()
+                self._json(res)
+            except chaoxing.CxError as exc:
+                self._json({"ok": False, "error": str(exc),
+                            "kind": exc.kind or "net",
+                            "needLogin": (exc.kind == "auth")})
+            return
+
         # 考试页「选学期」用。学期 id 由 /api/sync 或 /api/semesters 给，
         # 手机端只负责把用户点的那个原样送回来。
         if path == "/api/exams":

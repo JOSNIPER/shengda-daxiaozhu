@@ -79,7 +79,7 @@
     semester: { total_weeks: null },
     free_room: { max_periods: null },
     chaoxing: { fid: null },
-    update: { page_base: 'https://JOSNIPER.github.io/shengda-daxiaozhu', github_user: 'JOSNIPER', repo: 'shengda-daxiaozhu', enabled: false }
+    update: { page_base: 'https://JOSNIPER.github.io/shengda-daxiaozhu', github_user: 'JOSNIPER', repo: 'shengda-daxiaozhu', enabled: true }
   };
 
   var CFG = CFG_DEFAULT;
@@ -3153,7 +3153,11 @@
     LOGIN_API: 'https://passport2.chaoxing.com/fanyalogin',
     COURSE_API: 'https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1',
     COURSE_REF: 'https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction',
+    COURSE_LIST_HTML: 'https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata',
     COURSE_PAGE: 'https://mooc1.chaoxing.com/visit/stucoursemiddle',
+    STU_COURSE: 'https://mooc1.chaoxing.com/mycourse/studentcourse',
+    GAS_CLAZZ: 'https://mooc1-api.chaoxing.com/gas/clazz',
+    JOBS_NODES: 'https://mooc1-api.chaoxing.com/job/myjobsnodesmap',
     WORK_LIST: 'https://mooc1.chaoxing.com/mooc2/work/list',
     // 考试列表。参数照抄 course-stu.js 点导航时的拼法 —— 缺一个就回
     // 「参数传递不正确」，而 HTTP 状态码还是 200。
@@ -3170,13 +3174,20 @@
   // 🔴 「待批阅 / 已批阅」是**我已经交了**、等老师 ⇒ 算 done。全算「要交」会让人
   //    一进门看到 76，滑三屏才发现只有 7 条真没交（2026-10-23 南师侧实测）。
   //    改这里必须同步 chaoxing.py 的 TODO_STATES / DONE_STATES。
-  var CX_TODO = ['未交', '未开始', '待互评'];
-  var CX_DONE = ['已完成', '待批阅', '已批阅', '已互评'];
+  var CX_TODO = [
+    '未交', '未开始', '待互评', '未提交', '待提交',
+    '重做', '退回', '打回', '被打回', '待重做', '补交', '待完成'
+  ];
+  var CX_DONE = ['已完成', '已提交', '待批阅', '已批阅', '已互评'];
+  var CX_ENDED = ['已过期', '已截止', '已结束', '已取消'];
 
   /** 考试：只有**明确表示已经考完/考过**的才算做完。
    *  没见过的取值一律留在待办里 —— 宁可多显示一条，
    *  也不能把一场还没考的考试藏起来。 */
-  var CX_DONE_EXAM = ['已完成', '已结束', '已交卷', '已参加', '已批阅', '已过期'];
+  var CX_DONE_EXAM = [
+    '已完成', '已结束', '已交卷', '已参加', '已批阅', '已过期',
+    '待批阅', '已提交', '已截止'
+  ];
 
   /** activeType → 分类。表和 mobile/chaoxing.py 的 KIND_BUCKET 一致，
    *  来源是学习通任务列表页的 Vue 模板（_lab/cx/ml/active_page.html）。 */
@@ -3222,9 +3233,11 @@
     '68': '/page/interactivepractice/stu/answerQu'         // 互动练习
   };
 
-  /** 每门课之间的间隔。加抖动，别让请求节奏整齐得像机器。 */
-  var CX_GAP = 900;
-  var CX_JITTER = 400;
+  /** 并发 2 门课 + 轻错峰，既避开单步串行白等 ~90 秒，也不至于触发 202/403 限流。 */
+  var CX_WORKERS = 2;
+  var CX_GAP = 220;
+  var CX_JITTER = 120;
+  var CX_ARCHIVE_DAY = 180 * 86400;
 
   // ---- 结课判定 -----------------------------------------------------
   // 🔴 必须和 chaoxing.py 的 REST_STREAK / REST_SPAN / REST_GAP 完全一致。
@@ -3375,7 +3388,7 @@
   function cxLeft(text) {
     if (!text) return null;
     var s = String(text);
-    if (s.indexOf('剩余') < 0) return null;
+    if (s.indexOf('剩余') < 0 && s.indexOf('还剩') < 0) return null;
     var d = /(\d+)\s*天/.exec(s);
     var h = /(\d+)\s*小时/.exec(s);
     var m = /(\d+)\s*分/.exec(s);
@@ -3385,11 +3398,12 @@
          + (m ? parseInt(m[1], 10) : 0);
   }
 
-  /** 状态归三档。不认识的返回 'other' —— 不往任何一边凑。 */
+  /** 状态归档：todo / done / ended / other。不认识的返回 'other'。 */
   function cxBucket(status) {
     var s = String(status || '').replace(/^\s+|\s+$/g, '');
     for (var i = 0; i < CX_TODO.length; i++) if (CX_TODO[i] === s) return 'todo';
     for (var j = 0; j < CX_DONE.length; j++) if (CX_DONE[j] === s) return 'done';
+    for (var k = 0; k < CX_ENDED.length; k++) if (CX_ENDED[k] === s) return 'ended';
     return 'other';
   }
 
@@ -3409,13 +3423,52 @@
       var rows = (ct.course && ct.course.data) || [];
       if (!rows.length) continue;
       var d = rows[0] || {};
+      var cat = cxMsToSec(d.createdate || d.createDate || ct.begindate || ch.createTime);
       out.push({
         courseId: d.id,
         classId: ct.id,
         cpi: ch.cpi || ct.cpi,
         title: d.name || ct.name || '',
         alias: ct.name || '',
-        schoolId: d.belongSchoolId || ''
+        schoolId: d.belongSchoolId || '',
+        createAt: cat
+      });
+    }
+    return out;
+  }
+
+  /** 新版 mooc2-ans/visit/courselistdata 的 HTML → 课程列表（当 backclazzdata 异常时的兜底）。 */
+  function cxParseCoursesHtml(html) {
+    var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    var lis = doc.querySelectorAll('li.course, li[courseid], div.course-info');
+    var out = [], seen = {};
+    var fidEl = doc.querySelector('input#fid, input[name="fid"]');
+    var globalFid = fidEl ? String(fidEl.value || fidEl.getAttribute('value') || '').trim() : '';
+    for (var i = 0; i < lis.length; i++) {
+      var el = lis[i];
+      var host = el.closest ? (el.closest('li') || el) : el;
+      var raw = host.outerHTML || '';
+      var cid = host.getAttribute('courseid') || host.getAttribute('courseId')
+             || (/courseid=(\d+)/i.exec(raw) || [])[1] || '';
+      var clid = host.getAttribute('clazzid') || host.getAttribute('clazzId')
+              || (/clazzid=(\d+)/i.exec(raw) || [])[1] || '';
+      var cpi = host.getAttribute('cpi') || host.getAttribute('personid')
+             || (/cpi=(\d+)/i.exec(raw) || [])[1] || '';
+      var tEl = host.querySelector('.course-name, h3, .name, a[title]');
+      var title = tEl ? (tEl.getAttribute('title') || tEl.textContent || '') : '';
+      title = String(title).replace(/\s+/g, ' ').trim();
+      var fid = (/fid=(\d+)/i.exec(raw) || [])[1] || globalFid;
+      if (!cid || !clid || !title) continue;
+      var k = cid + ':' + clid;
+      if (seen[k]) continue;
+      seen[k] = 1;
+      out.push({
+        courseId: Number(cid) || cid,
+        classId: Number(clid) || clid,
+        cpi: cpi ? (Number(cpi) || cpi) : '',
+        title: title,
+        alias: title,
+        schoolId: fid || ''
       });
     }
     return out;
@@ -3640,21 +3693,35 @@
    *     状态仍然是最后一段。 */
   function cxParseWork(html, nowSec) {
     var doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
-    var ul = doc.querySelector('ul');
-    if (!ul) return [];
-    var lis = ul.querySelectorAll('li');
+    var lis = doc.querySelectorAll('.bottomList li');
+    if (!lis || !lis.length) lis = doc.querySelectorAll('li');
+    if (!lis || !lis.length) return [];
     var out = [];
     for (var i = 0; i < lis.length; i++) {
       var li = lis[i];
       var lab = li.getAttribute('aria-label');
-      if (lab == null) continue;
-      var cut = lab.lastIndexOf(';');
-      var title = (cut >= 0 ? lab.slice(0, cut) : lab).replace(/^\s+|\s+$/g, '');
-      var status = cut >= 0 ? lab.slice(cut + 1).replace(/^\s+|\s+$/g, '') : '';
+      var right = li.querySelector('.right-content');
+      if (lab == null && !right) continue;
+
+      var title = '', status = '';
+      if (lab != null) {
+        var cut = lab.lastIndexOf(';');
+        title = (cut >= 0 ? lab.slice(0, cut) : lab).replace(/\s+/g, ' ').trim();
+        status = cut >= 0 ? lab.slice(cut + 1).replace(/\s+/g, ' ').trim() : '';
+      }
+      if (!title && right) {
+        var ttEl = right.querySelector('.overHidden2') || right.querySelector('h3');
+        if (ttEl) title = String(ttEl.textContent || '').replace(/\s+/g, ' ').trim();
+      }
+      if (!status && right) {
+        var stEl = right.querySelector('.status');
+        if (stEl) status = String(stEl.textContent || '').replace(/\s+/g, ' ').trim();
+      }
       if (!title) continue;
 
       var tEl = li.querySelector('.time');
       var raw = tEl ? String(tEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      var u = li.getAttribute('data') || li.getAttribute('data-url') || '';
 
       out.push({
         kind: 'work',
@@ -3666,7 +3733,7 @@
         leftMin: cxLeft(raw),
         startAt: null,
         endAt: cxEndFromLeft(cxLeft(raw), nowSec),
-        url: li.getAttribute('data') || ''
+        url: u
       });
     }
     return out;
@@ -3806,7 +3873,7 @@
     if (!ok) {
       var mes = String((j && j.mes) || '').replace(/^\s+|\s+$/g, '');
       if (mes.indexOf('验证码') >= 0 || (j && j.needVcode)) {
-        throw cxErr('学习通这次要验证码了，得在电脑上手动登录一次', 'auth');
+        throw cxErr('学习通需要滑块验证，点「打开学习通」登录后再回来检查', 'auth');
       }
       throw cxErr(mes || '账号或密码不对', 'auth');
     }
@@ -3814,25 +3881,63 @@
   }
 
   async function cxCourses() {
-    var r = await cxHttp('GET', CXS.COURSE_API, '', CXS.COURSE_REF);
+    var hdrs = {
+      'Accept': 'application/json, text/javascript, */*; q=0.01',
+      'X-Requested-With': 'XMLHttpRequest'
+    };
+    var parseJsonList = function (text) {
+      if (!text || !text.replace(/\s+/g, '')) return null;
+      if (cxLooksLoggedOut(text)) {
+        throw cxErr('学习通的登录态过期了，点「重连」再试一次', 'auth');
+      }
+      var j = null;
+      try { j = JSON.parse(text); } catch (e) { return null; }
+      if (!j || typeof j !== 'object') return null;
+      if (j.result === 0 || j.result === '0' || j.status === false) {
+        var em = String(j.msg || j.errorMsg || '');
+        if (/登录|失效|auth|login|过期/i.test(em)) {
+          throw cxErr('学习通的登录态过期了，点「重连」再试一次', 'auth');
+        }
+        return null;
+      }
+      var rows = cxParseCourses(j);
+      if (rows.length || Array.isArray(j.channelList)) return rows;
+      return null;
+    };
+
+    var r = await cxHttp('GET', CXS.COURSE_API, '', CXS.COURSE_REF, hdrs);
     cxStatusOk(r, '课程列表');
     var t = String((r && r.body) || '');
-    if (!t.replace(/\s+/g, '')) throw cxErr('课程列表是空的 —— 登录态可能失效了', 'auth');
-    // 🔴 登录页要单独认出来。不认的话会掉进下面 JSON.parse 失败那条，
-    //    报「课程列表不是 JSON，接口可能变了」—— 那是**假话**：
-    //    接口没变，只是没登录，服务器把我们 302 到登录页了。
-    //    用户按「接口变了」去理解，唯一能做的事是等更新，而真正该做的是重连。
-    if (cxLooksLoggedOut(t)) {
-      throw cxErr('学习通的登录态过期了，点「重新连接」再试一次', 'auth');
+    var rows = parseJsonList(t);
+    if (rows) return rows;
+
+    // 首次冷启动如果没拿到 JSON（常见为会话/网关 cookie 还没激活），先访问一次互动主页激活会话再重试
+    var w = await cxHttp('GET', CXS.COURSE_REF, '', '');
+    var wt = String((w && w.body) || '');
+    if (cxLooksLoggedOut(wt)) {
+      throw cxErr('学习通的登录态过期了，点「重连」再试一次', 'auth');
     }
-    var j;
-    try { j = JSON.parse(t); }
-    catch (e) { throw cxErr('课程列表没读出来，学校系统可能改版了', 'parse'); }
-    var rows = cxParseCourses(j);
-    if (!rows.length && !(j && j.channelList)) {
-      throw cxErr('课程列表没读出来，学校系统可能改版了', 'parse');
+    var r2 = await cxHttp('GET', CXS.COURSE_API + '&_=' + Date.now(), '', CXS.COURSE_REF, hdrs);
+    cxStatusOk(r2, '课程列表');
+    rows = parseJsonList(String((r2 && r2.body) || ''));
+    if (rows) return rows;
+
+    // 兜底：走新版 mooc2-ans/visit/courselistdata HTML 课程页
+    var r3 = await cxHttp('POST', CXS.COURSE_LIST_HTML,
+      'courseType=1&courseFolderId=0&query=&pageHeader=-1&single=0&superstarClass=0',
+      CXS.COURSE_REF, { 'X-Requested-With': 'XMLHttpRequest' });
+    cxStatusOk(r3, '课程列表');
+    var t3 = String((r3 && r3.body) || '');
+    if (cxLooksLoggedOut(t3)) {
+      throw cxErr('学习通的登录态过期了，点「重连」再试一次', 'auth');
     }
-    return rows;
+    var htmlRows = cxParseCoursesHtml(t3);
+    if (htmlRows.length) return htmlRows;
+
+    if (!t.replace(/\s+/g, '') && !t3.replace(/\s+/g, '')) {
+      throw cxErr('课程列表为空，登录态可能已失效', 'auth');
+    }
+    throw cxErr('课程列表暂时没读出来，点「重新检查」或通过网页重新登录试试', 'parse');
   }
 
   /** 这段内容是不是「登录页」而不是接口数据。
@@ -3849,7 +3954,16 @@
     if (!s) return false;
     var head = s.replace(/^\s+/, '').charAt(0);
     if (head === '{' || head === '[') return false;      // 是 JSON 就不可能是登录页
-    return s.indexOf('passport2.chaoxing.com') >= 0 || s.indexOf('用户登录') >= 0;
+    var low = s.toLowerCase();
+    return s.indexOf('passport2.chaoxing.com') >= 0
+      || s.indexOf('用户登录') >= 0
+      || s.indexOf('账号登录') >= 0
+      || s.indexOf('手机号登录') >= 0
+      || s.indexOf('扫码登录') >= 0
+      || s.indexOf('请先登录') >= 0
+      || s.indexOf('<title>登录') >= 0
+      || low.indexOf('/login?') >= 0
+      || low.indexOf('tologin') >= 0;
   }
 
   /** 非 200 一律当服务端/网络错误。
@@ -3895,10 +4009,20 @@
             + '&cpi=' + c.cpi + '&ismooc2=1&v=2';
     var r = await cxHttp('GET', url, '', '');
     cxStatusOk(r, '课程页');
+    var body = String((r && r.body) || '');
+    if (cxLooksLoggedOut(body)) {
+      throw cxErr('课程页跳到登录了（登录态失效）', 'auth');
+    }
     // 原生层已经把重定向跟完并把**最终地址**带回来了，stuenc 就在里面
     var u = String((r && r.url) || '') || url;
-    var stu = /[?&]enc=([0-9a-fA-F]{32})/.exec(u);
-    var work = /id="workEnc"[^>]*value="([0-9a-fA-F]{32})"/.exec(String((r && r.body) || ''));
+    var stu = /[?&]enc=([0-9a-fA-F]{32})/.exec(u)
+           || /id=["'](?:enc|stuenc)["'][^>]*value=["']([0-9a-fA-F]{32})["']/.exec(body)
+           || /value=["']([0-9a-fA-F]{32})["'][^>]*id=["'](?:enc|stuenc)["']/.exec(body)
+           || /name=["'](?:enc|stuenc)["'][^>]*value=["']([0-9a-fA-F]{32})["']/.exec(body)
+           || /[?&](?:stu)?enc=([0-9a-fA-F]{32})/.exec(body);
+    var work = /id=["']workEnc["'][^>]*value=["']([0-9a-fA-F]{32})["']/.exec(body)
+            || /value=["']([0-9a-fA-F]{32})["'][^>]*id=["']workEnc["']/.exec(body)
+            || /workEnc=([0-9a-fA-F]{32})/.exec(body);
     return {
       stuenc: stu ? stu[1] : '',
       workEnc: work ? work[1] : '',
@@ -3917,6 +4041,9 @@
     var r = await cxHttp('GET', url, '', meta.referer);
     cxStatusOk(r, '作业列表');
     var t = String((r && r.body) || '');
+    if (cxLooksLoggedOut(t)) {
+      throw cxErr('作业页跳到登录了（登录态失效）', 'auth');
+    }
     if (t.indexOf('无权限的操作') >= 0 || t.indexOf('无效的用户') >= 0) {
       throw cxErr('作业列表读不了，重新连接一次再试', 'deny');
     }
@@ -3970,10 +4097,165 @@
     if (t.indexOf('无权限的操作') >= 0 || t.indexOf('无效的用户') >= 0) {
       throw cxErr('考试列表被拒（登录态失效）', 'deny');
     }
-    if (t.slice(0, 3000).indexOf('用户登录') >= 0) {
+    var t = String((r && r.body) || '');
+    if (cxLooksLoggedOut(t)) {
       throw cxErr('考试页跳到登录了（登录态失效）', 'auth');
     }
     return cxParseExam(t);
+  }
+
+  /** 按需读取单门课程的任务点/视频完成进度（只读，不代刷）。 */
+  async function cxCourseProgress(c) {
+    var cid = c && c.courseId, clid = c && c.classId, cpi = (c && c.cpi) || '';
+    if (!cid || !clid) throw cxErr('缺少课程标识，查不了进度', 'parse');
+    var meta = await cxCourseMeta({ courseId: cid, classId: clid, cpi: cpi });
+    var totalJobs = 0, jobNodeIds = [], allNodeIds = [];
+    var jsonTotal = 0, jsonDone = 0, jsonOk = false;
+
+    try {
+      var gzUrl = CXS.GAS_CLAZZ + '?id=' + clid + (cpi ? '&personid=' + cpi : '')
+                + '&fields=id,name,course.fields(id,name,jobcount,knowledge.fields(id,name,jobcount))&view=json';
+      var gz = await cxHttp('GET', gzUrl, '', meta.referer || '',
+                            { 'Accept': 'application/json, text/javascript, */*; q=0.01',
+                              'X-Requested-With': 'XMLHttpRequest' });
+      if (gz && gz.status === 200 && gz.body) {
+        if (cxLooksLoggedOut(gz.body)) throw cxErr('学习通登录态已过期，请重连后再试', 'auth');
+        var gj = JSON.parse(gz.body);
+        var cd = (gj && gj.data && gj.data[0] && gj.data[0].course && gj.data[0].course.data && gj.data[0].course.data[0]) || null;
+        if (cd) {
+          totalJobs = Number(cd.jobcount) || 0;
+          var ks = Array.isArray(cd.knowledge) ? cd.knowledge : [];
+          for (var ki = 0; ki < ks.length; ki++) {
+            var kn = ks[ki];
+            if (!kn || kn.id == null) continue;
+            allNodeIds.push(String(kn.id));
+            var jc = Number(kn.jobcount) || 0;
+            if (jc > 0) {
+              jobNodeIds.push(String(kn.id));
+              if (!totalJobs) totalJobs += jc;
+            }
+          }
+          if (!totalJobs && ks.length) {
+            for (var ki2 = 0; ki2 < ks.length; ki2++) {
+              totalJobs += Number(ks[ki2] && ks[ki2].jobcount) || 0;
+            }
+          }
+        }
+      }
+    } catch (e0) {
+      if (e0 && e0.kind === 'auth') throw e0;
+    }
+
+    // 路径 1：优先用 myjobsnodesmap JSON 接口查各章节节点完成状态（不依赖 HTML 模板和 stuenc）
+    var targetNodes = jobNodeIds.length ? jobNodeIds : allNodeIds;
+    if (targetNodes.length) {
+      try {
+        for (var off = 0; off < targetNodes.length; off += 80) {
+          var chunk = targetNodes.slice(off, off + 80);
+          var body = form({
+            courseid: cid,
+            clazzid: clid,
+            nodes: chunk.join(','),
+            view: 'json',
+            cpi: cpi,
+            time: Date.now()
+          });
+          var jr = await cxHttp('POST', CXS.JOBS_NODES, body, meta.referer || '',
+                                { 'Accept': 'application/json, text/javascript, */*; q=0.01',
+                                  'X-Requested-With': 'XMLHttpRequest' });
+          if (jr && jr.status === 200 && jr.body) {
+            if (cxLooksLoggedOut(jr.body)) throw cxErr('学习通登录态已过期，请重连后再试', 'auth');
+            var jj = JSON.parse(jr.body);
+            var map = (jj && jj.data && typeof jj.data === 'object') ? jj.data : jj;
+            if (map && typeof map === 'object') {
+              for (var nid in map) {
+                if (!map.hasOwnProperty(nid) || !Array.isArray(map[nid])) continue;
+                jsonOk = true;
+                var jobs = map[nid];
+                for (var ji = 0; ji < jobs.length; ji++) {
+                  var jb = jobs[ji];
+                  if (!jb || typeof jb !== 'object') continue;
+                  if (jb.job === false) continue;
+                  jsonTotal++;
+                  if (jb.status === 1 || jb.status === '1' || jb.isPassed === true) jsonDone++;
+                }
+              }
+            }
+          }
+        }
+      } catch (e1) {
+        if (e1 && e1.kind === 'auth') throw e1;
+        jsonOk = false;
+      }
+    }
+
+    // 路径 2：JSON 没拿到时，回退经典 mooc1.chaoxing.com/mycourse/studentcourse HTML
+    var unfinish = 0, secTotal = 0, secDone = 0, htmlOk = false;
+    if (!jsonOk || (!jsonTotal && totalJobs > 0)) {
+      try {
+        var stuUrl = CXS.STU_COURSE + '?courseId=' + cid + '&clazzid=' + clid
+                   + (cpi ? '&cpi=' + cpi : '')
+                   + (meta.stuenc ? '&enc=' + meta.stuenc : '') + '&ut=s';
+        var sr = await cxHttp('GET', stuUrl, '', meta.referer || '');
+        if (sr && sr.status === 200 && sr.body) {
+          var st = String(sr.body || '');
+          if (cxLooksLoggedOut(st)) throw cxErr('学习通登录态已过期，请重连后再试', 'auth');
+          var doc = new DOMParser().parseFromString(st, 'text/html');
+          var uf = doc.querySelectorAll('input.jobUnfinishCount');
+          for (var ui = 0; ui < uf.length; ui++) {
+            var v = parseInt(uf[ui].value || uf[ui].getAttribute('value') || '0', 10);
+            if (isFinite(v) && v > 0) unfinish += v;
+          }
+          var dots = doc.querySelectorAll('.posCatalog_select, [id^="cur"]');
+          for (var di = 0; di < dots.length; di++) {
+            var inp = dots[di].querySelector('input.jobUnfinishCount');
+            var rp = dots[di].querySelector('.roundpointStudent, .roundpoint');
+            if (inp) {
+              secTotal++;
+              if ((parseInt(inp.value || inp.getAttribute('value') || '0', 10) || 0) === 0) secDone++;
+            } else if (rp) {
+              var cls = String(rp.className || '');
+              secTotal++;
+              if (cls.indexOf('blue') >= 0 || cls.indexOf('catalog_points_er') >= 0) secDone++;
+            }
+          }
+          if (!unfinish && !uf.length && secTotal > secDone) {
+            unfinish = secTotal - secDone;
+          }
+          if (uf.length || secTotal) htmlOk = true;
+        }
+      } catch (e2) {
+        if (e2 && e2.kind === 'auth') throw e2;
+      }
+    }
+
+    var done = 0, total = 0;
+    if (jsonOk && jsonTotal > 0) {
+      total = jsonTotal;
+      done = jsonDone;
+    } else if (htmlOk && totalJobs > 0) {
+      total = totalJobs;
+      done = Math.max(0, totalJobs - unfinish);
+    } else if (htmlOk && secTotal > 0) {
+      total = secTotal;
+      done = secDone;
+    } else if (jsonOk && totalJobs === 0) {
+      total = 0;
+      done = 0;
+    } else if (!jsonOk && !htmlOk && totalJobs === 0) {
+      throw cxErr('未能读取该课程章节进度（可能已结课或无权限）', 'parse');
+    }
+    var pct = total > 0 ? Math.min(100, Math.max(0, Math.round(done * 100 / total))) : 0;
+    return {
+      ok: true,
+      courseId: cid,
+      classId: clid,
+      done: done,
+      total: total,
+      unfinish: Math.max(0, total - done),
+      pct: pct,
+      at: Math.floor(Date.now() / 1000)
+    };
   }
 
   /** 把每门课的**作业 + 考试 + 课堂活动**都读一遍。
@@ -4050,161 +4332,239 @@
     // 先整体继承上一轮的状态，再逐门覆盖扫过的课。
     // 🔴 不能只写「这次扫过的课」：中途 auth 失效 break 之后，剩下的课没扫，
     //    状态丢了它们攒的 streak 就白攒了 —— 等于每次从零数。
+    var prev = cxCacheGet();
+    var prevProg = {};
+    if (prev && Array.isArray(prev.coursesList)) {
+      for (var pi = 0; pi < prev.coursesList.length; pi++) {
+        var pc = prev.coursesList[pi];
+        if (pc && pc.progress) prevProg[cxRestKey(pc.courseId, pc.classId)] = pc.progress;
+      }
+    }
+
     var rest = {};
     for (var rk in prevRest) {
-      // ⚠️ 只继承新格式的 key（带 `:`）。0.38 及以前按裸 courseId 存，
-      //    那个口径本身就是错的（一个 courseId 压了多个学期的班）。
       if (prevRest.hasOwnProperty(rk) && prevRest[rk] &&
           typeof prevRest[rk] === 'object' && String(rk).indexOf(':') >= 0) {
         rest[rk] = prevRest[rk];
       }
     }
-    var paused = [];              // 这次因为「已结课」而没扫的课
+    var paused = [];
     var white = cxNormNames(activeNames);
+    var courseMetaMap = {};
+    var stopAll = false;
+    var doneCount = 0;
+    var nextIdx = 0;
 
-    for (var k = 0; k < uniq.length; k++) {
+    function markStop(fromIdx) {
+      if (stopAll) return;
+      stopAll = true;
+      for (var y2 = fromIdx; y2 < uniq.length; y2++) {
+        failed.push({ course: uniq[y2].title, why: '登录态失效，没查',
+                      part: 'auth', code: 'auth' });
+      }
+    }
+
+    async function scanOneCourse(k) {
+      if (stopAll) return;
       var c = uniq[k];
       var ckey = cxRestKey(c.courseId, c.classId);
-
-      // ---- 已结课的课，到点之前不扫 ----
-      // 🔴 三个前提，缺一不可：
-      //    ① 用户没点「全部重扫」；② **有白名单**（没绑教务时 white 为空，
-      //       这时一律不降频 —— 宁可慢，也不能因为一个优化把作业弄丢）；
-      //    ③ 这门课不在本学期教务课表里。
       var st = prevRest[ckey] || {};
-      if (!force && st.resting && white.length &&
-          !cxInWhite(c.title, white) &&
-          nowSec - (st.lastAt || 0) < CX_REST_GAP) {
+      var inWhite = white.length ? cxInWhite(c.title, white) : false;
+      var isOldArchived = !white.length && st.newest && (nowSec - st.newest >= CX_ARCHIVE_DAY);
+      var shouldRest = !force && (
+        (st.resting && white.length && !inWhite && nowSec - (st.lastAt || 0) < CX_REST_GAP) ||
+        (isOldArchived && !inWhite && nowSec - (st.lastAt || 0) < CX_REST_GAP)
+      );
+
+      if (shouldRest) {
         paused.push({ course: c.title, courseId: c.courseId,
                       classId: c.classId, lastAt: st.lastAt || 0 });
-        // 进度照报。跳过的课不报进度的话，用户看着「第 5/32 门」停住不动，
-        // 会以为卡死了 —— 而卡死和「跳过了 27 门」在界面上长得一模一样。
-        CX_SCAN.i = k + 1;
+        courseMetaMap[ckey] = {
+          courseId: c.courseId, classId: c.classId, cpi: c.cpi,
+          title: c.title, alias: c.alias || '', schoolId: c.schoolId || '',
+          createAt: c.createAt || null, latestAt: st.newest || c.createAt || null,
+          inTimetable: inWhite, url: CXS.COURSE_PAGE + '?courseid=' + c.courseId +
+            '&clazzid=' + c.classId + '&cpi=' + (c.cpi || '') + '&ismooc2=1&v=2',
+          progress: prevProg[ckey] || null
+        };
+        doneCount++;
+        CX_SCAN.i = doneCount;
         CX_SCAN.n = uniq.length;
         CX_SCAN.course = c.title;
         CX_SCAN.phase = '已结课，跳过';
-        continue;
+        return;
       }
 
-      // 这门课这一轮读到的条目，用来算「最新内容时间」（冷课判据要）
       var mine = [];
       var push = function (rows) {
         for (var x = 0; x < rows.length; x++) {
           rows[x].course = c.title;
           rows[x].courseId = c.courseId;
+          rows[x].pos = x;
           items.push(rows[x]);
           mine.push(rows[x]);
         }
       };
-      // part / code 是给**界面**用的分类键，不是给人看的字（和 chaoxing.py
-      // 的 note() 同一个口径）。界面拿它们把「20 门课各缺作业 + 各缺考试」
-      // 合成一句人话。
       var note = function (why, part, code) {
         failed.push({ course: c.title, why: String(why).slice(0, 60),
                       part: part || 'other', code: String(code || '') });
       };
 
-      var meta = null;
-      // 这一轮三个模块各自「读到了没有、读到几条」。
-      // 🔴 只有三个都 ok 才谈得上「这门课是空的」—— 少一个都不算，
-      //    因为没读到的那块可能正好装着作业。
       var wOk = false, eOk = false, aOk = false;
       var wN = 0, eN = 0, aN = 0;
+      var meta = null;
+      var workTitles = {};
+      var rateLimited = false;
 
-      try {
-        meta = await cxCourseMeta(c);
-      } catch (e) {
-        if (e && e.kind === 'auth') {
-          note((e && e.message) || e, 'course', e.kind);
-          for (var y = k + 1; y < uniq.length; y++) {
-            failed.push({ course: uniq[y].title, why: '登录态失效，没查',
-                          part: 'auth', code: 'auth' });
-          }
-          break;
+      // 并发拿课程页（meta）+ 活动列表（activeList，不依赖 meta）
+      var firstPair = await Promise.allSettled([cxCourseMeta(c), cxActiveList(c)]);
+      var metaRes = firstPair[0], activeRes = firstPair[1];
+
+      if (metaRes.status === 'fulfilled') {
+        meta = metaRes.value;
+      } else {
+        var em = metaRes.reason;
+        if (em && em.kind === 'auth') {
+          note((em && em.message) || em, 'course', 'auth');
+          markStop(k + 1);
+          return;
         }
-        note((e && e.message) || e, 'course', e && e.kind);
+        if (em && String(em.message || '').indexOf('202') >= 0) rateLimited = true;
+        note((em && em.message) || em, 'course', em && em.kind);
       }
 
-      // 三个模块各查各的：一个挂了不能连累另外两个。
-      // 🔴 每个失败都要记进 failed —— 否则「没读到」会被当成「没有」。
-      var stop = false;
-      if (meta) {
-        try {
-          var wRows = await cxWorkList(c, meta);
-          wN = wRows.length; wOk = true; push(wRows);
-        } catch (e2) {
-          note((e2 && e2.message) || e2, 'work', e2 && e2.kind);
-          if (e2 && e2.kind === 'auth') stop = true;
-        }
-        if (!stop) {
-          try {
-            var eRows = await cxExamList(c, meta);
-            eN = eRows.length; eOk = true; push(eRows);
-          } catch (e3) {
-            note((e3 && e3.message) || e3, 'exam', e3 && e3.kind);
-            if (e3 && e3.kind === 'auth') stop = true;
+      if (meta && !stopAll) {
+        var tasks = [];
+        var hasWork = !!(meta.stuenc && meta.workEnc);
+        var hasExam = !!meta.stuenc;
+        if (hasWork) tasks.push(cxWorkList(c, meta));
+        else { note('没给作业入口', 'work', 'noentry'); wOk = true; }
+        if (hasExam) tasks.push(cxExamList(c, meta));
+        else { note('没给考试入口', 'exam', 'noentry'); eOk = true; }
+
+        if (tasks.length) {
+          var subRes = await Promise.allSettled(tasks);
+          var si = 0;
+          if (hasWork) {
+            var wr = subRes[si++];
+            if (wr.status === 'fulfilled') {
+              wN = wr.value.length; wOk = true;
+              for (var wi = 0; wi < wr.value.length; wi++) {
+                var wt = cxNormName(wr.value[wi].title || '');
+                if (wt) workTitles[wt] = 1;
+              }
+              push(wr.value);
+            } else {
+              var ew = wr.reason;
+              note((ew && ew.message) || ew, 'work', ew && ew.kind);
+              if (ew && ew.kind === 'noentry') wOk = true;
+              else if (ew && ew.kind === 'auth') { markStop(k + 1); return; }
+              else if (ew && String(ew.message || '').indexOf('202') >= 0) rateLimited = true;
+            }
+          }
+          if (hasExam && !stopAll) {
+            var er = subRes[si++];
+            if (er.status === 'fulfilled') {
+              eN = er.value.length; eOk = true; push(er.value);
+            } else {
+              var ee = er.reason;
+              note((ee && ee.message) || ee, 'exam', ee && ee.kind);
+              if (ee && ee.kind === 'noentry') eOk = true;
+              else if (ee && ee.kind === 'auth') { markStop(k + 1); return; }
+              else if (ee && String(ee.message || '').indexOf('202') >= 0) rateLimited = true;
+            }
           }
         }
-      } else {
-        // 课程页没打开 ⇒ 作业和考试也查不了（两个都要课程页里的 stuenc）。
-        // 🔴 必须**分别**记下来。只写一句「进不了课程页」的话，界面上
-        //    「作业」和「考试」两项就静默消失了，用户会以为这门课没有。
-        //    code=nocourse 是给界面看的：这两条和 course 那条是**同一件事**，
-        //    界面上要并成一句，不能数成「17 门 + 34 门」。
-        //    和 chaoxing.py 的 scan() 逐字对齐。
+      } else if (!meta) {
         note('课程页没打开，没查', 'work', 'nocourse');
         note('课程页没打开，没查', 'exam', 'nocourse');
       }
 
-      // 活动列表不需要 stuenc，课程页挂了也能查
-      if (!stop) {
-        try {
-          var aRows = await cxActiveList(c);
+      if (!stopAll) {
+        if (activeRes.status === 'fulfilled') {
+          var aRows = activeRes.value;
+          if (Object.keys(workTitles).length > 0) {
+            var dedupRows = [];
+            for (var ai = 0; ai < aRows.length; ai++) {
+              var ar = aRows[ai];
+              if (ar.kind === 'work' && workTitles[cxNormName(ar.title || '')]) continue;
+              dedupRows.push(ar);
+            }
+            aRows = dedupRows;
+          }
           aN = aRows.length; aOk = true; push(aRows);
-        } catch (e4) {
-          note((e4 && e4.message) || e4, 'active', e4 && e4.kind);
-          if (e4 && e4.kind === 'auth') stop = true;
+        } else {
+          var ea = activeRes.reason;
+          note((ea && ea.message) || ea, 'active', ea && ea.kind);
+          if (ea && ea.kind === 'auth') { markStop(k + 1); return; }
+          if (ea && String(ea.message || '').indexOf('202') >= 0) rateLimited = true;
         }
       }
 
-      CX_SCAN.i = k + 1;
+      doneCount++;
+      CX_SCAN.i = doneCount;
       CX_SCAN.n = uniq.length;
       CX_SCAN.course = c.title;
       CX_SCAN.phase = PHASE;
 
-      if (stop) {
-        // auth 失效：这门课没扫完，**不更新它的状态**（rest 里保留继承值）。
-        // 拿「登录失效」当「空」的话，被限流的那一轮会把一批课直接判成结课。
-        for (var y2 = k + 1; y2 < uniq.length; y2++) {
-          failed.push({ course: uniq[y2].title, why: '登录态失效，没查',
-                        part: 'auth', code: 'auth' });
-        }
-        break;
+      var newest = null;
+      for (var mi = 0; mi < mine.length; mi++) {
+        var mt = mine[mi].endAt || mine[mi].startAt;
+        if (mt && (newest === null || mt > newest)) newest = mt;
       }
-
-      // ---- 结课判定 ----
-      // 🔴 只有「课程页打开 + 作业/考试/活动三个列表全部成功返回」才算一次
-      //    有效的观察。失败、noentry、课程页没打开**都不算空** —— 那是「没读到」。
-      //    和 chaoxing.py 的 scan() 逐条对齐。
       if (meta && wOk && eOk && aOk) {
-        // newest = 这门课最新一条内容的时间。0.39.0 起它是「冷课」的证据：
-        //   历史学期的课**不是空的**（上学期的作业还挂着），只按「全空」
-        //   永远判不出结课，于是每次刷新都全量扫。改成看「最新一条有多旧」。
-        //   只认 endAt / startAt，两者都没有就是 null（= 不知道多旧，不判冷）。
-        var newest = null;
-        for (var mi = 0; mi < mine.length; mi++) {
-          var mt = mine[mi].endAt || mine[mi].startAt;
-          if (mt && (newest === null || mt > newest)) newest = mt;
-        }
         var nxt = cxRestNext(st, true, wN + eN + aN === 0, nowSec, newest);
         nxt.title = c.title;
+        if (newest != null) nxt.newest = newest;
+        else if (st.newest != null) nxt.newest = st.newest;
         rest[ckey] = nxt;
       }
-      // 没读到 ⇒ streak / since 原地不动：既不加（那是拿失败当空），
-      // 也不清零（那会让好不容易攒的次数白费）。rest 里已经继承了原值。
 
-      if (k < uniq.length - 1) {
-        await cxSleep(CX_GAP + Math.random() * CX_JITTER);
+      courseMetaMap[ckey] = {
+        courseId: c.courseId, classId: c.classId, cpi: c.cpi,
+        title: c.title, alias: c.alias || '', schoolId: c.schoolId || '',
+        createAt: c.createAt || null,
+        latestAt: newest || st.newest || c.createAt || null,
+        inTimetable: inWhite,
+        url: CXS.COURSE_PAGE + '?courseid=' + c.courseId +
+             '&clazzid=' + c.classId + '&cpi=' + (c.cpi || '') + '&ismooc2=1&v=2',
+        progress: prevProg[ckey] || null
+      };
+
+      if (rateLimited) await cxSleep(1400);
+      else await cxSleep(CX_GAP + Math.random() * CX_JITTER);
+    }
+
+    async function workerLoop(staggerMs) {
+      if (staggerMs) await cxSleep(staggerMs);
+      while (!stopAll) {
+        var k = nextIdx++;
+        if (k >= uniq.length) break;
+        await scanOneCourse(k);
+      }
+    }
+
+    var workers = [];
+    for (var wi2 = 0; wi2 < CX_WORKERS; wi2++) {
+      workers.push(workerLoop(wi2 * 140));
+    }
+    await Promise.all(workers);
+
+    var coursesList = [];
+    for (var ci = 0; ci < uniq.length; ci++) {
+      var cu = uniq[ci];
+      var ck = cxRestKey(cu.courseId, cu.classId);
+      if (courseMetaMap[ck]) coursesList.push(courseMetaMap[ck]);
+      else {
+        coursesList.push({
+          courseId: cu.courseId, classId: cu.classId, cpi: cu.cpi,
+          title: cu.title, alias: cu.alias || '', schoolId: cu.schoolId || '',
+          createAt: cu.createAt || null, latestAt: (rest[ck] && rest[ck].newest) || cu.createAt || null,
+          inTimetable: white.length ? cxInWhite(cu.title, white) : false,
+          url: CXS.COURSE_PAGE + '?courseid=' + cu.courseId +
+               '&clazzid=' + cu.classId + '&cpi=' + (cu.cpi || '') + '&ismooc2=1&v=2',
+          progress: prevProg[ck] || null
+        });
       }
     }
 
@@ -4294,6 +4654,8 @@
       paused: paused,
       // 全部签到（含已结束），给「签到」卡用。老前端没有这个字段也能跑。
       signs: signs,
+      // 课程列表（含最近活跃时间/创建时间/本地进度缓存），给「课程」分栏用
+      coursesList: coursesList,
       // 老字段，前端 0.12 及以前在用，留着别删
       other: odd.length,
       otherItems: odd
@@ -4612,6 +4974,68 @@
             if (typeof Android.cxClearCookies === 'function') Android.cxClearCookies();
           } catch (e3) { /* 清不掉也只能这样 */ }
           return { ok: true };
+        }
+        if (path === '/api/cx/courses') {
+          cxRestore();
+          try {
+            var cRows = cxUniqueCourses(await cxCourses());
+            var cWhite = cxNormNames((body && body.activeNames) || []);
+            var prevD = cxCacheGet();
+            var prevMap = {};
+            if (prevD && Array.isArray(prevD.coursesList)) {
+              for (var pci = 0; pci < prevD.coursesList.length; pci++) {
+                var pc2 = prevD.coursesList[pci];
+                if (pc2) prevMap[cxRestKey(pc2.courseId, pc2.classId)] = pc2;
+              }
+            }
+            var outList = [];
+            for (var ci2 = 0; ci2 < cRows.length; ci2++) {
+              var rc = cRows[ci2];
+              var rk2 = cxRestKey(rc.courseId, rc.classId);
+              var old = prevMap[rk2] || {};
+              outList.push({
+                courseId: rc.courseId, classId: rc.classId, cpi: rc.cpi,
+                title: rc.title, alias: rc.alias || '', schoolId: rc.schoolId || '',
+                createAt: rc.createAt || old.createAt || null,
+                latestAt: old.latestAt || rc.createAt || null,
+                inTimetable: cWhite.length ? cxInWhite(rc.title, cWhite) : !!old.inTimetable,
+                url: CXS.COURSE_PAGE + '?courseid=' + rc.courseId +
+                     '&clazzid=' + rc.classId + '&cpi=' + (rc.cpi || '') + '&ismooc2=1&v=2',
+                progress: old.progress || null
+              });
+            }
+            if (prevD) {
+              prevD.coursesList = outList;
+              cxCacheSet(prevD);
+            }
+            return { ok: true, coursesList: outList };
+          } catch (eC) {
+            var kc = String((eC && eC.kind) || 'net');
+            return { ok: false, error: String((eC && eC.message) || eC), kind: kc, needLogin: kc === 'auth' };
+          }
+        }
+        if (path === '/api/cx/progress') {
+          cxRestore();
+          try {
+            var pRes = await cxCourseProgress(body || {});
+            var cached = cxCacheGet();
+            if (cached && Array.isArray(cached.coursesList)) {
+              var pk = cxRestKey(pRes.courseId, pRes.classId);
+              for (var pli = 0; pli < cached.coursesList.length; pli++) {
+                if (cxRestKey(cached.coursesList[pli].courseId, cached.coursesList[pli].classId) === pk) {
+                  cached.coursesList[pli].progress = {
+                    done: pRes.done, total: pRes.total,
+                    unfinish: pRes.unfinish, pct: pRes.pct, at: pRes.at
+                  };
+                }
+              }
+              cxCacheSet(cached);
+            }
+            return pRes;
+          } catch (eP) {
+            var kp = String((eP && eP.kind) || 'net');
+            return { ok: false, error: String((eP && eP.message) || eP), kind: kp, needLogin: kp === 'auth' };
+          }
         }
         // ---- 智慧门户：一卡通 + 办事应用 ----
         // 🔴 达小助改造（W6 安全收口）：这一段**全部短路**。

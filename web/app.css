@@ -606,6 +606,7 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
   text-align: center;
   min-height: 0;
   position: relative;
+  z-index: 2;
   border: 0;
   /* 一点点投影，色块才像「浮」在表上而不是印上去的。
      深色模式不加（暗底上的阴影只会糊成一团）。
@@ -1061,19 +1062,44 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 
 .gradelist { background: var(--card); border-radius: var(--r); corner-shape: var(--corner-shape); overflow: hidden; }
 .gradeitem {
-  display: flex; align-items: center; gap: 12px;
-  padding: 12px 16px; border-bottom: .5px solid var(--line);
+  border-bottom: .5px solid var(--line);
+  cursor: pointer;
 }
 .gradeitem:last-child { border-bottom: 0; }
+.gi-head {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 46px; padding: 10px 14px;
+}
+.gi-head:active { background: var(--fill); }
 .gi-main { flex: 1 1 auto; min-width: 0; }
 .gi-name { font-size: var(--fs-15); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gi-meta { font-size: var(--fs-11); color: var(--sub); margin-top: 2px; }
-.gi-score { text-align: right; flex: 0 0 auto; }
-.gi-score b { font-size: var(--fs-17); font-weight: 700; letter-spacing: -.3px; }
-.gi-score span { display: block; font-size: var(--fs-11); color: var(--sub); margin-top: -1px; }
-.s-good b { color: #1f8a5b; }
-.s-mid b { color: #b07a12; }
-.s-bad b { color: var(--danger); }
+.gi-right {
+  flex: 0 0 auto; display: flex; align-items: baseline; gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.gi-gpa { font-size: var(--fs-12); color: var(--sub); white-space: nowrap; }
+.gi-gpa.gpa-warn { color: var(--danger); font-weight: 600; }
+.gi-val {
+  min-width: 2.2em; text-align: right;
+  font-size: var(--fs-17); font-weight: 700; letter-spacing: -.3px;
+}
+.gi-val.s-good { color: #1f8a5b; }
+.gi-val.s-mid { color: #b07a12; }
+.gi-val.s-bad { color: var(--danger); }
+.gi-chev { align-self: center; transition: transform .18s ease; margin-left: -2px; }
+.gradeitem.open .gi-chev { transform: rotate(90deg); }
+.gi-detail {
+  padding: 0 14px 12px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.gradeitem:not(.open) .gi-detail { display: none; }
+.gi-drow {
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: var(--fs-12); line-height: 1.5;
+}
+.gi-dk { flex: 0 0 32px; color: var(--ter); }
+.gi-dv { flex: 1 1 auto; min-width: 0; color: var(--sub); word-break: break-word; }
 
 /* 「计划外 / 替代」小标签。只在这两种情况下打 ——
    计划内的课什么都不写，副行里本来就有「必修课 / 选修课」。 */
@@ -1088,29 +1114,46 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 /* ---------------- 成绩页：绩点趋势 ---------------- */
 .gptrend {
   background: var(--card); border-radius: var(--r); corner-shape: var(--corner-shape);
-  padding: 8px 16px; margin-bottom: var(--gap-card);
+  padding: 10px 16px; margin-bottom: var(--gap-card);
 }
-.gpt-hd { display: flex; align-items: baseline; justify-content: space-between; }
+.gpt-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .gpt-hd span { font-size: var(--fs-13); font-weight: 600; }
-.gpt-d { font-style: normal; font-size: var(--fs-13); font-weight: 600; }
+.gpt-hd-sub { font-weight: 400; color: var(--ter); font-size: var(--fs-11); margin-left: 6px; }
+.gpt-d { font-style: normal; font-size: var(--fs-13); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* 涨了绿、掉了红 —— 这里不是股票，别套「红涨绿跌」。 */
 .gpt-d.up { color: var(--ok); }
 .gpt-d.down { color: var(--danger); }
-.gpt-bars { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; }
-.gpt-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
-.gpt-col b { font-size: var(--fs-13); font-weight: 700; letter-spacing: -.3px; }
+.gpt-bars { display: flex; align-items: flex-end; gap: 6px; margin-top: 8px; }
+/* 超过 4 个学期（大三/大四）改横向可滑轨道：保证字号不截断，默认滚到最新学期 */
+.gpt-bars.many {
+  overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+  gap: 6px; padding-bottom: 2px;
+}
+.gpt-bars.many::-webkit-scrollbar { display: none; }
+.gpt-col {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center;
+  border: 0; padding: 0; background: none; font-family: inherit; color: inherit;
+  cursor: pointer;
+}
+.gpt-bars.many .gpt-col { flex: 0 0 48px; min-width: 48px; }
+.gpt-col b { font-size: var(--fs-13); font-weight: 700; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
 .gpt-track {
-  width: 100%; height: 32px; margin-top: 2px;
+  width: 100%; height: 34px; margin-top: 3px;
   display: flex; align-items: flex-end; justify-content: center;
 }
 .gpt-track i {
   width: 68%; max-width: 34px; min-height: 4px;
-  border-radius: var(--r-chip) var(--r-chip) 2px 2px; background: var(--accent); opacity: .85;
+  border-radius: 6px 6px 2px 2px; background: var(--accent); opacity: .45;
+  transition: opacity .15s ease;
 }
+.gpt-col.hi .gpt-track i { opacity: .95; }
+.gpt-col.hi b { color: var(--accent); }
 .gpt-col span {
   font-size: var(--fs-11); color: var(--sub); margin-top: 4px;
   max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.gpt-col.hi span { color: var(--text); font-weight: 600; }
 
 /* ---------------- 成绩页：搜索 + 排序 ---------------- */
 .grfind { display: flex; gap: 8px; margin-bottom: 4px; }
@@ -1133,8 +1176,8 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 .grfind-sort.on { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 @media (prefers-color-scheme: dark) {
-  .s-good b { color: #55d39a; }
-  .s-mid b { color: #e8b559; }
+  .gi-val.s-good { color: #55d39a; }
+  .gi-val.s-mid { color: #e8b559; }
 }
 
 /* ---------------- 考试 ---------------- */
@@ -1388,17 +1431,17 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
    🔴 它同时是 `.card`，`margin-bottom` 走全局那档，别在这里再写一遍。 */
 .profilecard {
   background: var(--card); border-radius: var(--r); corner-shape: var(--corner-shape);
-  padding: 10px 16px; margin-bottom: var(--gap-card);
+  padding: 12px 16px; margin-bottom: var(--gap-card);
   display: flex; align-items: center; gap: 12px;
 }
 .profilecard:active { background: var(--fill); }
 .avatar {
-  width: 44px; height: 44px; border-radius: var(--r-ctl); flex: 0 0 auto;
+  width: 46px; height: 46px; border-radius: var(--r-ctl); flex: 0 0 auto;
   background: var(--accent-grad); color: var(--primary-ink);
-  box-shadow: var(--accent-glow);
+  box-shadow: 0 4px 12px -6px rgba(107, 80, 89, .55);
   display: grid; place-items: center; font-size: var(--fs-17); font-weight: 600;
 }
-.pinfo { flex: 1 1 auto; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pinfo { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 /* 姓名 + 学号 一行（学号靠右）：正文抬到 17px 之后，学号原来单独占一列，
    把「班级 · 专业」挤掉了 10.5px 变成省略号。挪进这一行就都放得下了。 */
 .prow { display: flex; align-items: baseline; justify-content: space-between;
@@ -1413,8 +1456,17 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 /* 学号靠右，等宽数字 */
 .profilecard .pid {
-  flex: 0 0 auto; font-size: var(--fs-11); color: var(--sub);
+  flex: 0 0 auto; font-size: var(--fs-11); color: var(--ter);
   font-variant-numeric: tabular-nums;
+}
+/* 我的页面分组小标题与卡外脚注 */
+.me-sec {
+  font-size: var(--fs-12); font-weight: 600; color: var(--sub);
+  margin: 14px 4px 6px; letter-spacing: .2px;
+}
+.me-foot {
+  font-size: var(--fs-12); color: var(--ter); line-height: 1.5;
+  margin: -2px 6px 8px;
 }
 
 .bindcard { padding: 16px 16px; }
@@ -1523,11 +1575,37 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 
 .tip { font-size: var(--fs-13); margin: 10px 0 0; min-height: 18px; color: var(--danger); text-align: center; }
 
-.about { padding: 14px 16px; }
-/* 「关于」这张卡里那几行挨得紧，但**不能低于可点高度**：
-   原来只给 0 0 10px，行高算出来 29px，手指按不准（规范要求 ≥40）。 */
-.about .row { padding: 10px 0; min-height: 44px; border-bottom: 0; }
-.about .sub { font-size: var(--fs-11); color: var(--sub); margin: 0; line-height: 1.6; }
+.about { padding: 0; }
+.about .row { min-height: 46px; }
+/* 关于弹层里的外链列表：沿用分组卡内小块风格 */
+.upd-links {
+  display: flex; flex-direction: column; gap: 6px;
+  margin-top: 12px;
+}
+.upd-links .sh-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 11px 14px; border-bottom: 0;
+  border-radius: var(--r-ctl); background: var(--row-bg);
+}
+.upd-links .sh-link:active { opacity: .78; background: var(--line); }
+.upd-link-main { min-width: 0; flex: 1 1 auto; }
+.upd-links .sk { margin-bottom: 2px; font-size: var(--fs-14); color: var(--text); }
+.upd-links .sl { font-size: var(--fs-11); color: var(--sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.upd-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 12px; padding: 10px 14px;
+  border-radius: var(--r-ctl); background: var(--row-bg);
+}
+.upd-row-text { min-width: 0; }
+.upd-row-text b { display: block; font-size: var(--fs-14); font-weight: 500; color: var(--text); }
+.upd-row-text span { display: block; margin-top: 2px; font-size: var(--fs-11); color: var(--sub); }
+.upd-tog {
+  flex: 0 0 auto; height: 30px; padding: 0 11px;
+  border-radius: 999px; border: .5px solid var(--line-strong);
+  background: var(--card); color: var(--sub);
+  font: inherit; font-size: var(--fs-12, 12px); font-weight: 500; cursor: pointer;
+}
+.upd-tog.on { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
 
 /* ---------------- 底部导航 ---------------- */
 /* 2026-11-04 · 0.1.5：按用户给的样品改成「纯文字 tab」。
@@ -1961,11 +2039,33 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
   padding: 0 4px;
 }
 .timerow .tdash { color: var(--sub); font-size: var(--fs-13); }
+/* 上课时间弹层：模式三选一 + 当前作息行 */
+.schedopts { display: flex; gap: 8px; margin: 2px 0 16px; }
+.schedopt {
+  flex: 1 1 0; min-height: 40px; padding: 0 8px;
+  border: 0; border-radius: var(--r-ctl);
+  background: var(--fill); color: var(--sub);
+  font-family: inherit; font-size: var(--fs-13); font-weight: 500;
+  cursor: pointer;
+}
+.schedopt b { font-weight: inherit; }
+.schedopt.on {
+  background: var(--accent-grad); color: var(--primary-ink); font-weight: 600;
+  box-shadow: var(--accent-glow);
+}
+.schedopt:active { opacity: .85; }
+.sh-sub.sched-name { margin: 0 0 10px; font-weight: 600; color: var(--text); }
+.sched-t {
+  flex: 1 1 0; min-width: 0; height: 34px; line-height: 34px;
+  text-align: center; border-radius: var(--r-ctl);
+  background: var(--row-bg); color: var(--text);
+  font-size: var(--fs-13); font-variant-numeric: tabular-nums;
+}
 /* 0.1.6 跳周弹层里的「课程块配色」二选一。和「只看工作日」同属
    「课表怎么看」的偏好，放同一个弹层；选中态用白面 + 主色字，
    不再往设置里引入一颗彩色糖。 */
-.palrow { display: flex; align-items: center; gap: 10px; margin: 14px 0 2px; }
-.pallab { flex: 0 0 auto; font-size: var(--fs-12); color: var(--sub); }
+.palrow { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
+.pallab { flex: 0 0 5.2em; font-size: var(--fs-12); color: var(--sub); }
 .palopts { flex: 1 1 auto; display: flex; gap: 6px; }
 .popt {
   flex: 1 1 0; height: 34px; border: 0; border-radius: var(--r-ctl);
@@ -2326,7 +2426,8 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 .cx-l { color: var(--sub); white-space: nowrap; }
 /* 红色只落在这个数字上。全屏只该有这一处红。 */
-.cx-l.urgent { color: var(--danger); }
+.cx-l.urgent { color: var(--danger); font-weight: 600; }
+.cx-l.soon { color: var(--warn-text); font-weight: 500; }
 .cx-due { color: var(--sub); opacity: .82; white-space: nowrap; font-size: var(--fs-11); }
 .cx-l.none { opacity: .72; }
 .cx-bar { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 4px 0 10px; }
@@ -2365,6 +2466,135 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
   -webkit-tap-highlight-color: transparent;
 }
 .cx-more:active { opacity: .55; }
+
+/* ---- 学习通总览头卡 + 折叠截止列表（v1.23） ---- */
+.cx-hero {
+  padding: 12px 14px;
+  margin: 0 0 var(--gap-card);
+}
+.cx-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cx-hero-main { min-width: 0; flex: 1 1 auto; }
+.cx-hero-num {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  color: var(--text);
+  line-height: 1.2;
+}
+.cx-hero-num b {
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.cx-hero-num span {
+  font-size: var(--fs-15);
+  font-weight: 600;
+}
+.cx-hero-ok { color: var(--text); font-weight: 600; }
+.cx-hero-warn { color: var(--warn-text); font-weight: 600; }
+.cx-hero-sub {
+  margin-top: 3px;
+  font-size: var(--fs-11);
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-hero-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.cx-actbtn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: .5px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.cx-actbtn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+}
+.cx-actbtn:disabled { opacity: .55; cursor: default; }
+.cx-actbtn:active { opacity: .7; }
+.cx-login-web { margin-top: 8px; }
+.cx-emptycard { padding: 14px 16px; margin: 0 0 var(--gap-card); }
+.cx-emptycard .cx-note { margin: 0; }
+.cx-overbox { margin-top: 10px; }
+.cx-overbtn {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--card);
+  border: 0;
+  border-radius: var(--r);
+  corner-shape: var(--corner-shape);
+  font: inherit;
+  font-size: var(--fs-13);
+  color: var(--sub);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cx-overbtn b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.cx-overbtn i { font-style: normal; color: var(--accent); font-weight: 500; }
+.cx-overlist { margin-top: 6px; }
+.cx-quiet-foot { font-size: var(--fs-11); opacity: .82; margin-top: 12px; line-height: 1.55; }
+.cx-quiet-foot a { color: var(--accent); text-decoration: none; font-weight: 500; }
+
+/* 分类筛选与排序切换合并单行（v1.24） */
+.cx-ctrlbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.cx-ctrlbar .cx-cats {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding: 0 12px 0 0;
+}
+.cx-sortbtn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 10px;
+  border: .5px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--sub);
+  font: inherit;
+  font-size: var(--fs-12, 12px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cx-sortbtn.on {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
 
 /* 顶部「23 条要交 · 5 分钟前查的 · 共 32 门课」。
    数字放大，其余靠右压灰 —— 一眼先看到「几条」。 */
@@ -2541,6 +2771,69 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
   display: flex; align-items: baseline; gap: 8px;
   padding-bottom: 4px;
 }
+.cx-sign-collapsed { padding: 9px 14px; }
+.cx-sign-collapsed .cx-signhd { padding-bottom: 0; align-items: center; }
+.cx-signtog {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: .5px solid var(--line-strong);
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: var(--fs-11);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.cx-signtog:active { opacity: .6; }
+
+/* 课程分栏 + 视频任务点进度（v1.25） */
+.cx-subseg { margin: 0 0 10px; }
+.cx-cbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin: 2px 2px 8px;
+}
+.cx-csub { font-size: var(--fs-12, 12px); color: var(--sub); }
+.cx-crow {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; padding: 11px 14px; margin-bottom: 8px;
+  background: var(--card); border-radius: var(--r); corner-shape: var(--corner-shape);
+}
+.cx-crow.tap { cursor: pointer; }
+.cx-crow.tap:active { background: var(--line); }
+.cx-cinfo { min-width: 0; flex: 1 1 auto; }
+.cx-cname { font-size: var(--fs-15); font-weight: 500; color: var(--text); line-height: 1.35; }
+.cx-cmeta {
+  display: flex; align-items: center; gap: 6px; margin-top: 3px;
+  font-size: var(--fs-11); color: var(--sub);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cx-ctag {
+  padding: 0 5px; border-radius: 4px; background: var(--rule); color: var(--sub);
+  font-size: 10px; line-height: 16px; flex: 0 0 auto;
+}
+.cx-cprog { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.cx-pbtn {
+  height: 28px; padding: 0 10px; border-radius: 999px;
+  border: .5px solid var(--line-strong); background: var(--bg); color: var(--text);
+  font: inherit; font-size: var(--fs-12, 12px); font-weight: 500; cursor: pointer;
+}
+.cx-pbtn:disabled { opacity: .55; cursor: default; }
+.cx-ppill {
+  padding: 2px 8px; border-radius: 999px; font-size: var(--fs-12, 12px); font-weight: 600;
+  font-variant-numeric: tabular-nums; border: 0; background: var(--accent-soft); color: var(--accent);
+  cursor: pointer;
+}
+.cx-ppill.done { background: #e8f6ec; color: #1b7e3c; }
+@media (prefers-color-scheme: dark) {
+  .cx-ppill.done { background: rgba(46, 160, 67, 0.2); color: #56d364; }
+}
+html[data-theme="dark"] .cx-ppill.done { background: rgba(46, 160, 67, 0.2); color: #56d364; }
+.cx-ppill.zero { background: var(--rule); color: var(--sub); font-weight: 500; }
+.cx-psub { font-size: 10px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.cx-pbar { width: 64px; height: 3px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.cx-pbar > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
 .cx-signhd b { font-size: var(--fs-15); font-weight: 600; color: var(--text); }
 .cx-signlive { font-size: var(--fs-13); font-weight: 600; color: var(--danger); }
 .cx-signidle { font-size: var(--fs-13); color: var(--sub); }
@@ -2603,7 +2896,7 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
       套 .cx-fail 的黄会让用户以为扫描坏了 —— 而这一条出现的时候，
       恰好是最不该让人误以为出错的时候（他把「没查」当成「漏了」就完了）。 */
 .cx-paused {
-  margin-top: 12px; padding: 10px 12px;
+  margin: 0 0 var(--gap-card); padding: 10px 12px;
   background: var(--rule); border-left: 3px solid var(--line-strong);
   border-radius: var(--r-ctl);
 }
@@ -2748,7 +3041,8 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
    check_design.py 仍然逐页量字号档位与触控高度。
    ================================================================== */
 .sumcard, .daynext, .crhero, .crcats, .crcard, .gradelist, .gptrend,
-.exsum, .exitem, .rmlist, .profilecard, .ntitem, .calhero, .cx-item {
+.exsum, .exitem, .rmlist, .profilecard, .ntitem, .calhero, .cx-item,
+.cosum-row, .colist {
   background: #ffffff;
   background-image: linear-gradient(160deg, #ffffff 0%, #fbfdff 100%);
   border-radius: var(--r);
@@ -2757,7 +3051,8 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 @media (prefers-color-scheme: dark) {
   .sumcard, .daynext, .crhero, .crcats, .crcard, .gradelist, .gptrend,
-  .exsum, .exitem, .rmlist, .profilecard, .ntitem, .calhero, .cx-item {
+  .exsum, .exitem, .rmlist, .profilecard, .ntitem, .calhero, .cx-item,
+  .cosum-row, .colist {
     /* 同 .card：冷蓝 → 暖黑半透明，见上面那条注释 */
     background: rgba(33, 30, 31, .72);
     border-color: rgba(255, 255, 255, .09);
@@ -2853,18 +3148,15 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 .about > .row, .bindcard > .row, .ykt > .row, .todocard > .row,
 .wikihero > .row, .cp-card > .row { background: transparent; margin: 0; padding-left: 0; padding-right: 0; }
 
-/* 成绩列表也是「一排小方块」，不是一张通铺的表 —— 和 .row 同一套。
-   5 行 × (12→10 内边距省 4px + 5px 缝) ≈ 净增 5px，一屏还装得下。 */
+/* 成绩列表也是「一排小方块」，不是一张通铺的表 —— 和 .row 同一套。 */
 .gradelist { padding: 0; }
 .gradeitem {
   background: var(--row-bg);
   border-radius: var(--r-ctl);
-  margin: 0 8px; padding: 9px 14px;
+  margin: 0 8px;
   border-bottom: 0;
 }
 .gradeitem + .gradeitem { margin-top: 4px; }
-/* 0.1.14 绩点 < 2.0 挂科边缘预警：只有真正危险才红，平时灰字不抢分数的戏 */
-.gi-score .gpa-warn { color: var(--danger); }
 .gradeitem:first-child { margin-top: 6px; }
 .gradeitem:last-child { margin-bottom: 6px; }
 /* 0.1.12：成绩改成全量铺开，「还有 N 门没显示」按钮连同这条样式一起撤了。
@@ -2958,11 +3250,10 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
    结构参考成绩页：顶部一张汇总卡 + 下面一条条列表。
    左边那条竖色带用的是课表同一套 c1..cN 色板，让「课表上的颜色」
    和「课程清单里的颜色」对得上——同一个名字永远同一个颜色。 */
-.cosum { padding: 4px 16px 0; }
+.cosum { padding: 0; }
 .cosum-row {
   display: flex; align-items: flex-end; gap: 22px;
-  padding: 14px 16px; border-radius: var(--r-card); corner-shape: var(--corner-shape);
-  background: var(--row-bg); border: .5px solid var(--line);
+  padding: 14px 16px; border-radius: var(--r); corner-shape: var(--corner-shape);
 }
 .cosum-row b {
   display: block; font-size: var(--fs-22); font-weight: 700;
@@ -2970,12 +3261,11 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 .cosum-row span { font-size: var(--fs-11); color: var(--sub); }
 .cosum-term { font-size: var(--fs-12); color: var(--sub); margin: 10px 4px 0; }
-.cosum-note { font-size: var(--fs-11); color: var(--ter); margin: 6px 4px 0; line-height: 1.6; }
+.cosum-note { font-size: var(--fs-11); color: var(--ter); margin: 8px 4px 0; line-height: 1.6; }
 
 .colist {
-  margin: 12px 16px 0;
-  border-radius: var(--r-card); corner-shape: var(--corner-shape); overflow: hidden;
-  background: var(--row-bg); border: .5px solid var(--line);
+  margin: 10px 0 0;
+  border-radius: var(--r); corner-shape: var(--corner-shape); overflow: hidden;
 }
 /* 0.1.5：分组标题（考试课 / 考查课）。放在同一张白卡里、比课程名轻一档，
    让「先考试后考查」一眼看得出来，又不抢课程名的视觉重量。 */
@@ -2987,46 +3277,71 @@ body { background-image: var(--bg-grad); background-repeat: no-repeat;
 }
 .cogrp-h:first-child { border-top: 0; }
 .courseitem {
-  display: flex; align-items: stretch; gap: 12px;
-  padding: 12px 14px 12px 0;
   border-bottom: .5px solid var(--line);
+  cursor: pointer;
 }
 .courseitem:last-child { border-bottom: 0; }
+.ci-head {
+  display: flex; align-items: stretch; gap: 12px;
+  min-height: 48px; padding: 12px 14px 12px 0;
+}
+.ci-head:active { background: var(--fill); }
 /* 竖色带：贴左边、占满整条高度。用 border-radius 让两头圆一点，
    但左边要贴着卡片边缘，所以只在右侧圆。 */
 .ci-bar {
   flex: 0 0 4px; align-self: stretch;
   border-radius: 0 3px 3px 0; margin: -12px 0;
 }
-.ci-main { flex: 1 1 auto; min-width: 0; }
+.ci-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; }
 .ci-name {
   font-size: var(--fs-15); font-weight: 500; line-height: 1.35;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ci-meta {
-  font-size: var(--fs-11); color: var(--sub); margin-top: 3px; line-height: 1.5;
+.ci-right {
+  flex: 0 0 auto; max-width: 42%;
+  display: flex; align-items: center; gap: 4px;
+}
+.ci-teacher {
+  font-size: var(--fs-13); color: var(--sub);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.ci-meta.dim { color: var(--ter); }
-.ci-n {
-  flex: 0 0 auto; align-self: center; text-align: right;
-  font-size: var(--fs-15); font-weight: 600; color: var(--sub);
+.ci-chev { transition: transform .18s ease; }
+.courseitem.open .ci-chev { transform: rotate(90deg); }
+.ci-detail {
+  padding: 0 14px 12px 16px;
+  display: flex; flex-direction: column; gap: 4px;
 }
-.ci-n span { display: block; font-size: var(--fs-10); font-weight: 400; color: var(--ter); }
+.courseitem:not(.open) .ci-detail { display: none; }
+.ci-drow {
+  display: flex; align-items: baseline; gap: 10px;
+  font-size: var(--fs-12); line-height: 1.5;
+}
+.ci-dk { flex: 0 0 32px; color: var(--ter); }
+.ci-dv { flex: 1 1 auto; min-width: 0; color: var(--sub); word-break: break-word; }
 
 /* 上午 / 下午 / 晚上之间的分隔线。
    依据是「上一节结束到这节开始隔了多久」——课间只有几分钟，
    跨午别至少隔一个多小时。所以不用写死第几节，换了作息也不会错。 */
+.g-before-sep { margin-bottom: 4px; }
+.g-after-sep { margin-top: 4px; }
 .g-sep {
   grid-column: 1 / -1;
   height: 0;
-  border-top: 1px dashed var(--line-strong);
-  opacity: .7;
+  margin-top: -1px;
+  border-top: 1px dashed rgba(56, 42, 40, .28);
   pointer-events: none;
-  z-index: 3;
+  z-index: 1;
 }
-/* 节次栏同一条位置也给个更明显的记号，扫一眼就知道换半天了 */
-.g-slot.g-slot-sep { border-top: 1px dashed var(--line-strong); }
+/* 节次栏同一条位置用伪元素画直线（g-slot 自身带圆角，直接加 border-top 会弯成弧线） */
+.g-slot.g-slot-sep { position: relative; }
+.g-slot.g-slot-sep::before {
+  content: ""; position: absolute; left: 2px; right: 2px; top: -1px;
+  border-top: 1px dashed rgba(56, 42, 40, .28); pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  .g-sep { border-top-color: rgba(255, 255, 255, .24); }
+  .g-slot.g-slot-sep::before { border-top-color: rgba(255, 255, 255, .24); }
+}
 
 /* 顶栏的「5天 / 7天」开关。和「周/日」那个一样只在格子里写一个字，
    不占图标位 —— 顶栏已经够挤了。 */
@@ -3078,8 +3393,8 @@ html[data-fs="l"] {
    按钮自己的字号也走 var(--fs-13) —— 档位文字跟着变大是预期行为。 */
 .fs-seg { display: flex; gap: 4px; }
 .fs-opt {
-  height: 30px; padding: 0 12px; border: 0; border-radius: var(--r-chip);
-  background: transparent; color: var(--sub); font-family: inherit;
+  flex: 1 1 0; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-ctl);
+  background: var(--fill); color: var(--sub); font-family: inherit;
   font-size: var(--fs-13); font-weight: 500; cursor: pointer;
 }
 .fs-opt.on {
@@ -3146,4 +3461,185 @@ html[data-fs="l"] {
   font-size: var(--fs-10); font-weight: 600;
   color: var(--accent); opacity: 1;
   background: var(--card); padding: 1px 8px; border-radius: var(--r-chip);
+}
+
+
+/* ================================================================
+ * 自定义课程 / 自定义事件 —— 课表格子样式
+ * ================================================================ */
+
+/* 自定义课程块：左侧 3px 实线区分 */
+.g-block.cu-block-course {
+  border-left: 3px solid rgba(0,0,0,.22);
+  color: #262122;
+}
+/* 自定义事件块：虚线边框 */
+.g-block.cu-block-event {
+  border: 2px dashed rgba(0,0,0,.28);
+  color: #262122;
+  background-image: none !important;
+}
+.g-block.cu-block-course,
+.g-block.cu-block-event {
+  opacity: .93;
+}
+@media (prefers-color-scheme: dark) {
+  .g-block.cu-block-course { border-left-color: rgba(255,255,255,.35); color: #1a1a1a; }
+  .g-block.cu-block-event  { border-color: rgba(255,255,255,.35); color: #1a1a1a; }
+}
+
+/* ================================================================
+ * 自定义课程 / 自定义事件 —— 添加弹层内样式
+ * ================================================================ */
+
+/* 类型切换行 */
+.cu-typrow {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.cu-typchip {
+  flex: 1;
+  padding: 8px 4px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-14);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.cu-typchip.on {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+/* 字段区 */
+.cu-fields { display: flex; flex-direction: column; gap: 8px; margin-bottom: 4px; }
+.cu-label  { font-size: var(--fs-12); color: var(--sub); margin-bottom: 2px; display: block; }
+.cu-req    { color: var(--danger); }
+
+/* 名称行（emoji + 文本）*/
+.cu-nameline { display: flex; gap: 6px; }
+.cu-emoji-inp {
+  width: 46px;
+  flex: 0 0 46px;
+  text-align: center;
+  font-size: var(--fs-18);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--fg);
+  padding: 6px 4px;
+}
+
+/* 通用输入框 */
+.cu-inp {
+  flex: 1;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--fg);
+  font-size: var(--fs-15);
+  padding: 8px 10px;
+  outline: none;
+}
+.cu-inp:focus { border-color: var(--accent); }
+
+/* 数字输入框（周次）*/
+.cu-num-inp {
+  width: 52px;
+  text-align: center;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--fg);
+  font-size: var(--fs-15);
+  padding: 6px 4px;
+}
+.cu-num-inp:focus { border-color: var(--accent); outline: none; }
+
+/* 下拉选择 */
+.cu-sel {
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: var(--card);
+  color: var(--fg);
+  font-size: var(--fs-14);
+  padding: 6px 8px;
+  outline: none;
+}
+
+/* 分区（节次、周次、色板）*/
+.cu-section { margin: 14px 0 2px; }
+.cu-seclab  { font-size: var(--fs-12); color: var(--sub); margin-bottom: 8px; }
+
+/* 起止/指定 模式切换 */
+.cu-durrow { display: flex; gap: 6px; margin-bottom: 10px; }
+.cu-durchip {
+  padding: 5px 14px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+}
+.cu-durchip.on {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+/* 起止范围行 */
+.cu-rangerow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.cu-rangelabel { font-size: var(--fs-14); color: var(--sub); }
+.cu-parityrow  { margin-top: 2px; }
+
+/* 周次/节次 chip 网格 */
+.cu-wkchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cu-wkchip {
+  min-width: 32px;
+  padding: 5px 8px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-chip);
+  background: transparent;
+  color: var(--sub);
+  font-size: var(--fs-13);
+  cursor: pointer;
+  transition: background .12s, color .12s, border-color .12s;
+  text-align: center;
+}
+.cu-wkchip.on {
+  background: var(--accent);
+  color: #fff;
+  border-color: var(--accent);
+}
+
+/* 色板 */
+.cu-palette { display: flex; flex-wrap: wrap; gap: 8px; }
+.cu-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform .12s, border-color .12s;
+}
+.cu-dot.on {
+  border-color: var(--accent);
+  transform: scale(1.2);
 }

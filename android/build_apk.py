@@ -82,8 +82,8 @@ UPD_PAGE_BASE = "https://JOSNIPER.github.io/" + REPO   # GitHub Pages（待启�
 RELEASE_BASE = ("https://github.com/" + GITHUB_USER + "/" + REPO
                 + "/releases/download")
 
-VERSION_NAME = "0.1.21"
-VERSION_CODE = 81
+VERSION_NAME = "1.29"
+VERSION_CODE = 89
 PKG = "cc.ccwu.johan.daxiaozhu"
 MIN_SDK = 23
 TARGET_SDK = 33
@@ -245,7 +245,7 @@ def write_manifest(apk: Path):
     _apk_url = (RELEASE_BASE + "/v" + VERSION_NAME
                 + "/daxiaozhu-" + VERSION_NAME + ".apk")
     info["apk"] = _apk_url
-    info["apk_cn"] = _apk_url
+    info["apk_cn"] = ""
     info["page"] = UPD_PAGE_BASE + "/"
     notes = read_notes()
     if notes:
@@ -257,8 +257,12 @@ def write_manifest(apk: Path):
     for k in info:
         if k not in out:
             out[k] = info[k]
-    mf.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n",
-                  encoding="utf-8", newline="\n")
+    body = json.dumps(out, ensure_ascii=False, indent=2) + "\n"
+    mf.write_text(body, encoding="utf-8", newline="\n")
+    # 同步写一份到 docs/version.json，方便 GitHub Pages 直接以 /docs 为发布目录
+    docs_mf = MOBILE.parent / "docs" / "version.json"
+    if docs_mf.parent.exists():
+        docs_mf.write_text(body, encoding="utf-8", newline="\n")
     print("  version.json 已更新（%s / code %d / %d 字节）"
           % (VERSION_NAME, VERSION_CODE, len(raw)))
 

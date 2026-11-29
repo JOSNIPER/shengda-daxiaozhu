@@ -96,10 +96,10 @@
     "fid": null
   },
   "update": {
-    "_comment": "0.1.12 起「检查更新」是纯外链入口（去 GitHub Releases），App 不再读取更新清单；以下地址仅作发布记录。",
+    "_comment": "使用纯 GitHub Pages / Raw 清单 + GitHub Releases APK 直链进行应用内检查更新。",
     "page_base": "https://JOSNIPER.github.io/shengda-daxiaozhu",
     "github_user": "JOSNIPER",
     "repo": "shengda-daxiaozhu",
-    "enabled": false
+    "enabled": true
   }
 }

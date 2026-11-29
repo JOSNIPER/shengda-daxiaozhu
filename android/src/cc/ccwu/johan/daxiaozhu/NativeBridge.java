@@ -141,27 +141,28 @@ public class NativeBridge {
             String text = readAll(in, charsetOf(c.getHeaderField("Content-Type")));
             String finalUrl = String.valueOf(c.getURL());
 
-            // 兜底：HttpURLConnection 只自动跟 301/302/303（会把 POST 改成 GET），
-            // 307/308 是不跟的。教务系统登录成功是 302，正常走不到这里；
-            // 万一哪天换成 307，不兜这一层就会把「登录成功」误判成「登录失败」。
-            if (code >= 300 && code < 400) {
+            // 兜底：HttpURLConnection 遇到跨协议（http <-> https）301/302 或 307/308 会停下，
+            // 这里循环跟完最多 5 跳，防止首次冷启动命中跨域跳转停在 302 导致上层拿到空体/HTML。
+            for (int hop = 0; hop < 5 && code >= 300 && code < 400; hop++) {
                 String loc = c.getHeaderField("Location");
-                if (loc != null && !loc.isEmpty()) {
-                    String next = new URL(new URL(finalUrl), loc).toString();
-                    HttpURLConnection c2 = (HttpURLConnection) new URL(next).openConnection();
-                    try {
-                        c2.setConnectTimeout(15000);
-                        c2.setReadTimeout(30000);
-                        c2.setRequestProperty("User-Agent", UA);
-                        c2.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
-                        code = c2.getResponseCode();
-                        text = readAll(code >= 400 ? c2.getErrorStream() : c2.getInputStream(),
-                                       charsetOf(c2.getHeaderField("Content-Type")));
-                        finalUrl = String.valueOf(c2.getURL());
-                    } finally {
-                        c2.disconnect();
-                    }
+                if (loc == null || loc.isEmpty()) break;
+                String next = new URL(new URL(finalUrl), loc).toString();
+                c.disconnect();
+                c = (HttpURLConnection) new URL(next).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(30000);
+                c.setInstanceFollowRedirects(true);
+                c.setRequestProperty("User-Agent", UA);
+                c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+                c.setRequestProperty("Accept",
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+                if (finalUrl != null && !finalUrl.isEmpty()) {
+                    c.setRequestProperty("Referer", finalUrl);
                 }
+                code = c.getResponseCode();
+                text = readAll(code >= 400 ? c.getErrorStream() : c.getInputStream(),
+                               charsetOf(c.getHeaderField("Content-Type")));
+                finalUrl = String.valueOf(c.getURL());
             }
 
             JSONObject o = new JSONObject();

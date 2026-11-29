@@ -74,8 +74,14 @@ PASSPORT = "https://passport2.chaoxing.com"
 LOGIN_PAGE = PASSPORT + "/login?fid=&refer="
 LOGIN_API = PASSPORT + "/fanyalogin"
 COURSE_API = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1"
+COURSE_REF = "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction"
+COURSE_LIST_HTML = "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata"
 COURSE_PAGE = ("https://mooc1.chaoxing.com/visit/stucoursemiddle"
                "?courseid=%s&clazzid=%s&cpi=%s&ismooc2=1&v=2")
+STU_COURSE = "https://mooc1.chaoxing.com/mycourse/studentcourse"
+GAS_CLAZZ = "https://mooc1-api.chaoxing.com/gas/clazz"
+JOBS_NODES = "https://mooc1-api.chaoxing.com/job/myjobsnodesmap"
+ARCHIVE_DAY = 180 * 86400
 WORK_LIST = ("https://mooc1.chaoxing.com/mooc2/work/list"
              "?courseId=%s&classId=%s&cpi=%s&ut=s&t=%d&stuenc=%s&enc=%s")
 
@@ -154,13 +160,20 @@ KIND_ORDER = ("work", "exam", "quiz", "sign", "topic", "notice", "other")
 # 🔴 「待批阅 / 已批阅」是**我已经交了**、等老师 ⇒ 算 done，绝不能算要交。
 #    （2026-10-23 南师侧实测：76 条作业里 63 条是这种，全算「要交」会让人一进门
 #     看到 76，滑三屏才发现只有 7 条真没交 —— 那会训练用户忽略这个数字。）
-TODO_STATES = ("未交", "未开始", "待互评")
-DONE_STATES = ("已完成", "待批阅", "已批阅", "已互评")
+TODO_STATES = (
+    "未交", "未开始", "待互评", "未提交", "待提交",
+    "重做", "退回", "打回", "被打回", "待重做", "补交", "待完成",
+)
+DONE_STATES = ("已完成", "已提交", "待批阅", "已批阅", "已互评")
+ENDED_STATES = ("已过期", "已截止", "已结束", "已取消")
 
 # 考试状态。🔴 只把**明确表示已经考完/考过**的算 done；
 #    没见过的取值一律留在待办里，并把原始状态文字原样显示出来。
 #    宁可多显示一条，也不能把一场还没考的考试藏起来。
-DONE_EXAM_STATES = ("已完成", "已结束", "已交卷", "已参加", "已批阅", "已过期")
+DONE_EXAM_STATES = (
+    "已完成", "已结束", "已交卷", "已参加", "已批阅", "已过期",
+    "待批阅", "已提交", "已截止",
+)
 
 # 每门课之间的间隔（秒）。加抖动，别让请求节奏整齐得像机器。
 SCAN_GAP = 0.9
@@ -278,7 +291,10 @@ def _looks_logged_out(text: str) -> bool:
     head = s.lstrip()[:1]
     if head in ("{", "["):
         return False                       # 是 JSON 就不可能是登录页
-    return ("passport2.chaoxing.com" in s) or ("用户登录" in s)
+    low = s.lower()
+    return ("passport2.chaoxing.com" in s or "用户登录" in s or "账号登录" in s
+            or "手机号登录" in s or "扫码登录" in s or "请先登录" in s
+            or "<title>登录" in s or "/login?" in low or "tologin" in low)
 
 
 def rest_next(st: dict, ok_all: bool, is_empty: bool, now: int,
@@ -458,7 +474,7 @@ def parse_left(text: str):
     if not text:
         return None
     s = str(text)
-    if "剩余" not in s:
+    if "剩余" not in s and "还剩" not in s:
         return None
     d = re.search(r"(\d+)\s*天", s)
     h = re.search(r"(\d+)\s*小时", s)
@@ -468,6 +484,45 @@ def parse_left(text: str):
     return ((int(d.group(1)) * 1440 if d else 0)
             + (int(h.group(1)) * 60 if h else 0)
             + (int(m.group(1)) if m else 0))
+
+
+def parse_courses_html(html: str) -> list:
+    """新版 mooc2-ans/visit/courselistdata HTML → 课程列表（当 backclazzdata 异常时的兜底）。"""
+    if not html:
+        return []
+    out, seen = [], set()
+    gm = re.search(r'(?:id|name)=["\']fid["\'][^>]*value=["\'](\d+)["\']', html)
+    global_fid = gm.group(1) if gm else ""
+    for li in re.findall(r"<li[^>]*>[\s\S]*?</li>", html):
+        if "course" not in li and "clazzid" not in li.lower():
+            continue
+        cm = re.search(r'courseid=["\']?(\d+)', li, re.I)
+        km = re.search(r'clazzid=["\']?(\d+)', li, re.I)
+        if not cm or not km:
+            continue
+        cid, clid = cm.group(1), km.group(1)
+        if (cid, clid) in seen:
+            continue
+        seen.add((cid, clid))
+        pm = re.search(r'(?:cpi|personid)=["\']?(\d+)', li, re.I)
+        fm = re.search(r'fid=(\d+)', li, re.I)
+        tm = re.search(r'class="[^"]*course-name[^"]*"[^>]*title="([^"]+)"', li)
+        if not tm:
+            tm = re.search(r'class="[^"]*course-name[^"]*"[^>]*>([\s\S]*?)</', li)
+        if not tm:
+            tm = re.search(r'<h3[^>]*>([\s\S]*?)</h3>', li)
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(1))).strip() if tm else ""
+        if not title:
+            continue
+        out.append({
+            "courseId": int(cid) if cid.isdigit() else cid,
+            "classId": int(clid) if clid.isdigit() else clid,
+            "cpi": int(pm.group(1)) if pm and pm.group(1).isdigit() else "",
+            "title": title,
+            "alias": title,
+            "schoolId": fm.group(1) if fm else global_fid,
+        })
+    return out
 
 
 def parse_courses(j: dict) -> list:
@@ -489,6 +544,8 @@ def parse_courses(j: dict) -> list:
         if not rows:
             continue
         d = rows[0]
+        cat = _ms_to_sec(d.get("createdate") or d.get("createDate")
+                         or ct.get("begindate") or ch.get("createTime"))
         out.append({
             "courseId": d.get("id"),
             "classId": ct.get("id"),
@@ -496,6 +553,7 @@ def parse_courses(j: dict) -> list:
             "title": d.get("name") or ct.get("name") or "",
             "alias": ct.get("name") or "",
             "schoolId": d.get("belongSchoolId") or "",
+            "createAt": cat,
         })
     return out
 
@@ -518,35 +576,52 @@ def _end_from_left(left_min, now=None):
 
 
 def parse_work(html: str, now: float = None) -> list:
-    """解析作业列表页。结构见模块注释上面的 work_truth.html。
+    """解析作业列表页。
 
-    每条 li：
-      aria-label = "标题 ; 状态"    ← 最干净的来源（标题和状态一次拿全）
-      <p class="status fl">        ← 状态（和 aria-label 冗余，做交叉校验用）
-      <div class="time notOver">   ← 「剩余32小时54分钟」，没有这个 div 就没有倒计时
-      data="..."                   ← 详情页地址（点进去在浏览器里看）
+    优先读取 li 的 aria-label="标题 ; 状态"，同时兼容新版无 aria-label 的
+    DOM（.right-content > p.overHidden2 + p.status），且不局限第一个 <ul>。
     """
-    m = re.search(r"<ul[^>]*>([\s\S]*?)</ul>", html)
-    if not m:
+    if not html:
         return []
     out = []
-    for li in re.findall(r"<li[\s\S]*?</li>", m.group(1)):
+    # 如果页面有 .bottomList，先取它后面的区段；避免抓到顶部筛选/导航 <li>
+    scope = html
+    bm = re.search(r'class="[^"]*\bbottomList\b[^"]*"[\s\S]*$', html)
+    if bm:
+        scope = bm.group(0)
+    for li in re.findall(r"<li[^>]*>[\s\S]*?</li>", scope):
         lab = re.search(r'aria-label="([^"]*)"', li)
-        if not lab:
+        has_rc = "right-content" in li
+        if not lab and not has_rc:
             continue
-        # 🔴 rsplit 而不是 split：万一标题里带分号，状态仍然是最后一段
-        parts = lab.group(1).rsplit(";", 1)
-        title = parts[0].strip()
-        status = parts[1].strip() if len(parts) > 1 else ""
+
+        title, status = "", ""
+        if lab:
+            # 🔴 rsplit 而不是 split：万一标题里带分号，状态仍然是最后一段
+            parts = lab.group(1).rsplit(";", 1)
+            title = parts[0].strip()
+            status = parts[1].strip() if len(parts) > 1 else ""
+        if not title:
+            tm_t = re.search(r'<p class="[^"]*overHidden2[^"]*"[^>]*>([\s\S]*?)</p>', li)
+            if not tm_t:
+                tm_t = re.search(r'<h3[^>]*>([\s\S]*?)</h3>', li)
+            if tm_t:
+                title = re.sub(r"<[^>]+>", "", tm_t.group(1)).strip()
+        if not status:
+            tm_s = re.search(r'<p class="[^"]*status[^"]*"[^>]*>([\s\S]*?)</p>', li)
+            if tm_s:
+                status = re.sub(r"<[^>]+>", "", tm_s.group(1)).strip()
+        title = re.sub(r"\s+", " ", title).strip()
+        status = re.sub(r"\s+", " ", status).strip()
         if not title:
             continue
 
         raw_left = ""
-        tm = re.search(r'<div class="time ([^"]*)"[^>]*>([\s\S]*?)</div>', li)
+        tm = re.search(r'<(div|p|span) class="[^"]*\btime\b[^"]*"[^>]*>([\s\S]*?)</\1>', li)
         if tm:
-            raw_left = re.sub(r"<[^>]+>", "", tm.group(2)).strip()
+            raw_left = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", tm.group(2))).strip()
 
-        href = re.search(r'data="([^"]*)"', li)
+        href = re.search(r'(?:data|data-url)="([^"]*)"', li)
         left_min = parse_left(raw_left)
         out.append({
             "kind": "work",
@@ -564,12 +639,14 @@ def parse_work(html: str, now: float = None) -> list:
 
 
 def bucket(status: str) -> str:
-    """状态归三档。不认识的返回 'other' —— 不往任何一边凑。"""
+    """状态归档：todo / done / ended / other。不认识的返回 'other'。"""
     s = (status or "").strip()
     if s in TODO_STATES:
         return "todo"
     if s in DONE_STATES:
         return "done"
+    if s in ENDED_STATES:
+        return "ended"
     return "other"
 
 
@@ -970,26 +1047,83 @@ class Chaoxing:
     # -- 课程 --------------------------------------------------------
 
     def courses(self) -> list:
+        hdrs = {
+            "Referer": COURSE_REF,
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "X-Requested-With": "XMLHttpRequest",
+        }
+
+        def parse_json_rows(text: str):
+            if not text.strip():
+                return None
+            if _looks_logged_out(text):
+                raise CxError("学习通的登录态过期了，点「重连」再试一次", "auth")
+            try:
+                j = json.loads(text)
+            except Exception:
+                return None
+            if not isinstance(j, dict):
+                return None
+            if j.get("result") in (0, "0") or j.get("status") is False:
+                em = str(j.get("msg") or j.get("errorMsg") or "")
+                if any(w in em for w in ("登录", "失效", "过期", "auth", "login")):
+                    raise CxError("学习通的登录态过期了，点「重连」再试一次", "auth")
+                return None
+            rows = parse_courses(j)
+            if rows or isinstance(j.get("channelList"), list):
+                return rows
+            return None
+
         with self.lock:
             try:
-                r = self.s.get(COURSE_API, timeout=20, headers={
-                    "Referer": "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction"})
+                r = self.s.get(COURSE_API, timeout=20, headers=hdrs)
             except Exception as e:
                 raise CxError("拿不到课程列表：%s" % str(e)[:60])
         _status_ok(r, "课程列表")
-        if not r.text.strip():
-            raise CxError("课程列表是空的 —— 登录态可能失效了", "auth")
-        # 登录页要单独认出来，别让它掉进下面「不是 JSON」那条报假话
-        if _looks_logged_out(r.text):
-            raise CxError("学习通的登录态过期了，点「重新连接」再试一次", "auth")
-        try:
-            j = r.json()
-        except Exception:
-            raise CxError("课程列表不是 JSON，接口可能变了", "parse")
-        rows = parse_courses(j)
-        if not rows and not j.get("channelList"):
-            raise CxError("课程列表结构变了（没有 channelList）", "parse")
-        return rows
+        rows = parse_json_rows(r.text)
+        if rows is not None:
+            return rows
+
+        # 激活一次新版互动首页 cookie 再重试一次
+        with self.lock:
+            try:
+                w = self.s.get(COURSE_REF, timeout=20)
+            except Exception as e:
+                raise CxError("拿不到课程列表：%s" % str(e)[:60])
+        if _looks_logged_out(w.text):
+            raise CxError("学习通的登录态过期了，点「重连」再试一次", "auth")
+
+        with self.lock:
+            try:
+                r2 = self.s.get("%s&_=%d" % (COURSE_API, int(time.time() * 1000)),
+                                timeout=20, headers=hdrs)
+            except Exception as e:
+                raise CxError("拿不到课程列表：%s" % str(e)[:60])
+        _status_ok(r2, "课程列表")
+        rows = parse_json_rows(r2.text)
+        if rows is not None:
+            return rows
+
+        # 兜底：新版 HTML 课程列表接口
+        with self.lock:
+            try:
+                r3 = self.s.post(COURSE_LIST_HTML, data={
+                    "courseType": "1", "courseFolderId": "0", "query": "",
+                    "pageHeader": "-1", "single": "0", "superstarClass": "0",
+                }, timeout=20, headers={"Referer": COURSE_REF,
+                                        "X-Requested-With": "XMLHttpRequest"})
+            except Exception as e:
+                raise CxError("拿不到课程列表：%s" % str(e)[:60])
+        _status_ok(r3, "课程列表")
+        if _looks_logged_out(r3.text):
+            raise CxError("学习通的登录态过期了，点「重连」再试一次", "auth")
+        html_rows = parse_courses_html(r3.text)
+        if html_rows:
+            return html_rows
+
+        if not r.text.strip() and not r3.text.strip():
+            raise CxError("课程列表为空，登录态可能已失效", "auth")
+        raise CxError("课程列表暂时没读出来，点「重新检查」再试一次", "parse")
 
     # -- 单门课 ------------------------------------------------------
 
@@ -1002,8 +1136,17 @@ class Chaoxing:
             except Exception as e:
                 raise CxError("进课程页失败：%s" % str(e)[:50])
         _status_ok(r, "课程页")
+        if _looks_logged_out(r.text):
+            raise CxError("课程页跳到登录了（登录态失效）", "auth")
         stu = re.search(r"[?&]enc=([0-9a-fA-F]{32})", r.url)
-        work = re.search(r'id="workEnc"[^>]*value="([0-9a-fA-F]{32})"', r.text)
+        if not stu:
+            stu = (re.search(r'id=["\'](?:enc|stuenc)["\'][^>]*value=["\']([0-9a-fA-F]{32})["\']', r.text)
+                   or re.search(r'value=["\']([0-9a-fA-F]{32})["\'][^>]*id=["\'](?:enc|stuenc)["\']', r.text)
+                   or re.search(r'name=["\'](?:enc|stuenc)["\'][^>]*value=["\']([0-9a-fA-F]{32})["\']', r.text)
+                   or re.search(r'[?&](?:stu)?enc=([0-9a-fA-F]{32})', r.text))
+        work = (re.search(r'id=["\']workEnc["\'][^>]*value=["\']([0-9a-fA-F]{32})["\']', r.text)
+                or re.search(r'value=["\']([0-9a-fA-F]{32})["\'][^>]*id=["\']workEnc["\']', r.text)
+                or re.search(r'workEnc=([0-9a-fA-F]{32})', r.text))
         return {
             "stuenc": stu.group(1) if stu else "",
             "workEnc": work.group(1) if work else "",
@@ -1026,6 +1169,8 @@ class Chaoxing:
             except Exception as e:
                 raise CxError("取作业列表失败：%s" % str(e)[:50])
         _status_ok(r, "作业列表")
+        if _looks_logged_out(r.text):
+            raise CxError("作业页跳到登录了（登录态失效）", "auth")
         if "无权限的操作" in r.text or "无效的用户" in r.text:
             raise CxError("作业列表被拒（enc 不配对或登录态失效）", "deny")
         return parse_work(r.text)
@@ -1087,6 +1232,134 @@ class Chaoxing:
         if "用户登录" in r.text[:3000]:
             raise CxError("考试页跳到登录了（登录态失效）", "auth")
         return parse_exam(r.text)
+
+    def course_progress(self, c: dict) -> dict:
+        """按需读取单门课程任务点/视频完成度（只读）。"""
+        cid = c.get("courseId")
+        clid = c.get("classId")
+        cpi = c.get("cpi") or ""
+        if not cid or not clid:
+            raise CxError("缺少课程标识，查不了进度", "parse")
+        meta = self.course_meta({"courseId": cid, "classId": clid, "cpi": cpi})
+        total_jobs, job_nodes, all_nodes = 0, [], []
+        json_total, json_done, json_ok = 0, 0, False
+
+        try:
+            gz_url = ("%s?id=%s%s&fields=id,name,course.fields(id,name,jobcount,"
+                      "knowledge.fields(id,name,jobcount))&view=json") % (
+                          GAS_CLAZZ, clid, ("&personid=%s" % cpi) if cpi else "")
+            with self.lock:
+                gr = self.s.get(gz_url, timeout=20, headers={
+                    "Referer": meta["referer"],
+                    "Accept": "application/json, text/javascript, */*; q=0.01",
+                    "X-Requested-With": "XMLHttpRequest",
+                })
+            if gr.status_code == 200:
+                if _looks_logged_out(gr.text):
+                    raise CxError("学习通登录态已过期，请重连后再试", "auth")
+                gj = gr.json()
+                cd = (((((gj.get("data") or [{}])[0]).get("course") or {}).get("data") or [None])[0])
+                if isinstance(cd, dict):
+                    total_jobs = int(cd.get("jobcount") or 0)
+                    for kn in (cd.get("knowledge") or []):
+                        if not isinstance(kn, dict) or kn.get("id") is None:
+                            continue
+                        nid = str(kn["id"])
+                        all_nodes.append(nid)
+                        jc = int(kn.get("jobcount") or 0)
+                        if jc > 0:
+                            job_nodes.append(nid)
+                            if not total_jobs:
+                                total_jobs += jc
+        except CxError:
+            raise
+        except Exception:
+            pass
+
+        targets = job_nodes or all_nodes
+        if targets:
+            try:
+                for off in range(0, len(targets), 80):
+                    chunk = targets[off:off + 80]
+                    with self.lock:
+                        jr = self.s.post(JOBS_NODES, data={
+                            "courseid": cid, "clazzid": clid,
+                            "nodes": ",".join(chunk), "view": "json",
+                            "cpi": cpi, "time": int(time.time() * 1000),
+                        }, timeout=20, headers={
+                            "Referer": meta["referer"],
+                            "Accept": "application/json, text/javascript, */*; q=0.01",
+                            "X-Requested-With": "XMLHttpRequest",
+                        })
+                    if jr.status_code == 200:
+                        if _looks_logged_out(jr.text):
+                            raise CxError("学习通登录态已过期，请重连后再试", "auth")
+                        jj = jr.json()
+                        jmap = jj.get("data") if isinstance(jj, dict) and isinstance(jj.get("data"), dict) else jj
+                        if isinstance(jmap, dict):
+                            for jobs in jmap.values():
+                                if not isinstance(jobs, list):
+                                    continue
+                                json_ok = True
+                                for jb in jobs:
+                                    if not isinstance(jb, dict) or jb.get("job") is False:
+                                        continue
+                                    json_total += 1
+                                    if jb.get("status") in (1, "1") or jb.get("isPassed") is True:
+                                        json_done += 1
+            except CxError:
+                raise
+            except Exception:
+                json_ok = False
+
+        unfinish, sec_total, sec_done, html_ok = 0, 0, 0, False
+        if not json_ok or (not json_total and total_jobs > 0):
+            try:
+                stu_url = "%s?courseId=%s&clazzid=%s%s%s&ut=s" % (
+                    STU_COURSE, cid, clid,
+                    ("&cpi=%s" % cpi) if cpi else "",
+                    ("&enc=%s" % meta["stuenc"]) if meta.get("stuenc") else "")
+                with self.lock:
+                    sr = self.s.get(stu_url, timeout=25, headers={"Referer": meta["referer"]})
+                if sr.status_code == 200:
+                    if _looks_logged_out(sr.text):
+                        raise CxError("学习通登录态已过期，请重连后再试", "auth")
+                    for m in re.finditer(r'class="[^"]*jobUnfinishCount[^"]*"[^>]*value="(\d+)"', sr.text):
+                        sec_total += 1
+                        v = int(m.group(1))
+                        if v > 0:
+                            unfinish += v
+                        else:
+                            sec_done += 1
+                    if sec_total:
+                        html_ok = True
+            except CxError:
+                raise
+            except Exception:
+                pass
+
+        done, total = 0, 0
+        if json_ok and json_total > 0:
+            total, done = json_total, json_done
+        elif html_ok and total_jobs > 0:
+            total, done = total_jobs, max(0, total_jobs - unfinish)
+        elif html_ok and sec_total > 0:
+            total, done = sec_total, sec_done
+        elif json_ok and total_jobs == 0:
+            total, done = 0, 0
+        elif not json_ok and not html_ok and total_jobs == 0:
+            raise CxError("未能读取该课程章节进度（可能已结课或无权限）", "parse")
+        pct = min(100, max(0, round(done * 100 / total))) if total > 0 else 0
+        return {
+            "ok": True,
+            "courseId": cid,
+            "classId": clid,
+            "done": done,
+            "total": total,
+            "unfinish": max(0, total - done),
+            "pct": pct,
+            "at": int(time.time()),
+        }
 
     # -- 全量扫描 ----------------------------------------------------
 
@@ -1150,35 +1423,50 @@ class Chaoxing:
                 if isinstance(v, dict) and ":" in str(k)}
         paused = []          # 这次因为「已结课」而没扫的课
         white = _norm_names(active_names)
+        prev_cached = cache_get() or {}
+        prev_prog = {
+            rest_key(pc.get("courseId"), pc.get("classId")): pc.get("progress")
+            for pc in (prev_cached.get("coursesList") or [])
+            if isinstance(pc, dict) and pc.get("progress")
+        }
+        courses_list = []
+
         for i, c in enumerate(uniq):
             cid, title = c["courseId"], c["title"]
             clid = c.get("classId")
             key = rest_key(cid, clid)
+            in_white = _in_white(title, white) if white else False
 
-            # ---- 已结课的课，到点之前不扫 ----
-            # 🔴 三个前提，缺一不可：
-            #    ① 用户没点「全部重扫」；
-            #    ② **有白名单** —— 没绑教务 / 课表没拿到时 white 是空的，
-            #       这时一律不降频（宁可慢，也不能因为一个优化把作业弄丢）；
-            #    ③ 这门课不在本学期教务课表里。
             st = prev_rest.get(key) or {}
-            if (not force) and st.get("resting") and white \
-                    and not _in_white(title, white) \
-                    and now - int(st.get("lastAt") or 0) < REST_GAP:
+            old_archived = (not white) and st.get("newest") and (now - int(st.get("newest") or 0) >= ARCHIVE_DAY)
+            should_rest = (not force) and (
+                (st.get("resting") and white and not in_white and now - int(st.get("lastAt") or 0) < REST_GAP)
+                or (old_archived and not in_white and now - int(st.get("lastAt") or 0) < REST_GAP)
+            )
+            if should_rest:
                 paused.append({"course": title, "courseId": cid,
                                "classId": clid,
                                "lastAt": int(st.get("lastAt") or 0)})
-                # 进度照报。跳过的课不报进度的话，用户看着「第 5/32 门」停住不动，
-                # 会以为卡死了 —— 而卡死和「跳过了 27 门」在界面上长得一模一样。
+                courses_list.append({
+                    "courseId": cid, "classId": clid, "cpi": c.get("cpi"),
+                    "title": title, "alias": c.get("alias") or "",
+                    "schoolId": c.get("schoolId") or "",
+                    "createAt": c.get("createAt"),
+                    "latestAt": st.get("newest") or c.get("createAt"),
+                    "inTimetable": in_white,
+                    "url": COURSE_PAGE % (cid, clid, c.get("cpi") or ""),
+                    "progress": prev_prog.get(key),
+                })
                 _progress(on_progress, i, n, title, "已结课，跳过")
                 continue
 
             mine = []            # 这门课这一轮读到的条目，用来算「最新内容时间」
 
             def take(rows):
-                for r in rows:
+                for idx_r, r in enumerate(rows):
                     r["course"] = title
                     r["courseId"] = cid
+                    r["pos"] = idx_r
                     items.append(r)
                     mine.append(r)
 
@@ -1227,15 +1515,23 @@ class Chaoxing:
                 note(e, "course", e.kind)
 
             # 三个模块各查各的：一个挂了不能连累另外两个。
-            # 🔴 每个失败都要记进 failed —— 否则「没读到」会被当成「没有」。
+            # noentry（这门课压根没开作业/考试入口）对结课判定视同已查无内容，
+            # 否则老课/研讨课会每次全量重扫。只有真正的报错才阻断 rest_next。
+            work_titles = set()
             if meta is not None:
                 try:
                     rows = self.work_list(c, meta)
                     w_n, w_ok = len(rows), True
+                    for r in rows:
+                        wt = _norm_name(r.get("title") or "")
+                        if wt:
+                            work_titles.add(wt)
                     take(rows)
                 except CxError as e:
                     note(str(e), "work", e.kind)
-                    if e.kind == "auth":
+                    if e.kind == "noentry":
+                        w_ok = True
+                    elif e.kind == "auth":
                         skip_rest()
                         break
 
@@ -1245,7 +1541,9 @@ class Chaoxing:
                     take(rows)
                 except CxError as e:
                     note(str(e), "exam", e.kind)
-                    if e.kind == "auth":
+                    if e.kind == "noentry":
+                        e_ok = True
+                    elif e.kind == "auth":
                         skip_rest()
                         break
             else:
@@ -1261,6 +1559,11 @@ class Chaoxing:
             # 活动列表不需要 stuenc，课程页挂了也能查
             try:
                 rows = self.active_list(c)
+                if work_titles:
+                    rows = [r for r in rows if not (
+                        r.get("kind") == "work"
+                        and _norm_name(r.get("title") or "") in work_titles
+                    )]
                 a_n, a_ok = len(rows), True
                 take(rows)
             except CxError as e:
@@ -1283,16 +1586,30 @@ class Chaoxing:
             #   永远判不出结课，于是每次刷新都全量扫 —— 用户的原话是
             #   「每次都需要全量扫描」。改成看「最新一条有多旧」。
             #   只认 endAt / startAt，两者都没有就是 None（= 不知道多旧，不判冷）。
+            newest = None
+            for r in mine:
+                t = r.get("endAt") or r.get("startAt")
+                if t and (newest is None or t > newest):
+                    newest = t
             if meta is not None and w_ok and e_ok and a_ok:
-                newest = None
-                for r in mine:
-                    t = r.get("endAt") or r.get("startAt")
-                    if t and (newest is None or t > newest):
-                        newest = t
                 nxt = rest_next(st, True, w_n + e_n + a_n == 0, now, newest)
                 nxt["title"] = title
+                if newest is not None:
+                    nxt["newest"] = newest
+                elif st.get("newest") is not None:
+                    nxt["newest"] = st.get("newest")
                 rest[key] = nxt
-            # 没读到 ⇒ rest 里已经继承了上一轮的原值，什么都不用做。
+
+            courses_list.append({
+                "courseId": cid, "classId": clid, "cpi": c.get("cpi"),
+                "title": title, "alias": c.get("alias") or "",
+                "schoolId": c.get("schoolId") or "",
+                "createAt": c.get("createAt"),
+                "latestAt": newest or st.get("newest") or c.get("createAt"),
+                "inTimetable": in_white,
+                "url": COURSE_PAGE % (cid, clid, c.get("cpi") or ""),
+                "progress": prev_prog.get(key),
+            })
 
             _progress(on_progress, i, n, title, "作业 · 考试 · 课堂活动")
             if i < n - 1:
@@ -1357,6 +1674,7 @@ class Chaoxing:
             "paused": paused,
             # 全部签到（含已结束），给「签到」卡用。老前端没有这个字段也能跑。
             "signs": signs,
+            "coursesList": courses_list,
             # 老字段，前端 0.12 及以前在用，留着别删
             "other": len(odd),
             "otherItems": odd,

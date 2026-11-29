@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <title>达小助</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#101114" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f3efea" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#181617" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -158,7 +158,7 @@
       <button class="seg-btn on" data-view="course">课程</button>
       <button class="seg-btn" data-view="grade">成绩</button>
       <button class="seg-btn" data-view="cx">学习通</button>
-      <button class="seg-btn" data-view="credit">学分</button>
+      <button class="seg-btn" data-view="credit" hidden>学分</button>
     </div>
 
     <!-- ---------------- 学习通视图（作业待办） ----------------
@@ -564,6 +564,7 @@
              下面管「这台手机上的体验」（显示 / 作息 / 校历）。
              原来五张卡一屏铺下来全是平级行，找不到东西；
              分组后每卡 2~4 行，一屏就能看全。 -->
+        <div class="me-sec">数据与学期</div>
         <div class="card">
           <button class="row tap" id="rowAccounts">
             <span class="k">账号管理</span>
@@ -590,6 +591,7 @@
           </button>
         </div>
 
+        <div class="me-sec">课表与显示</div>
         <div class="card">
           <!-- 0.1.13 显示设置：字体大小、课程块配色收进一个弹层（原跳周弹层里的
                配色挪了过来）。摘要显示当前档位，点开即改，所见即所得。
@@ -606,7 +608,10 @@
                一卡通余额卡里 —— 提醒是针对那个余额的，离得近才有用。 -->
           <button class="row tap" id="btnTimes">
             <span class="k">上课时间</span>
-            <span class="v muted" id="meTimes">默认作息，可修改</span>
+            <span class="rowend">
+              <span class="v muted" id="meTimes">默认作息，可修改</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
           </button>
           <!-- 校历和空教室原来**只能**从课表页顶部进：校历靠点「第 1 周」那行字，
                空教室靠一扇门的图标 —— 两条都是「不点不知道，点了才知道」。
@@ -621,10 +626,13 @@
           </button>
           <button class="row tap" id="btnHidden" hidden>
             <span class="k">已隐藏的课程</span>
-            <span class="v muted" id="meHidden">0 门</span>
+            <span class="rowend">
+              <span class="v muted" id="meHidden">0 门</span>
+              <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
           </button>
-          <div class="hint" id="startHint">「第几周」是按开学日期推出来的。</div>
         </div>
+        <p class="me-foot" id="startHint">「第几周」是按开学日期推出来的。</p>
 
         <!-- 学习通那一行 2026-10-22 删掉了：用户原话「跟现有的其他功能重复了」。
              它本来就是「学习」页学习通段的一个快捷方式，点过去还得再滚一次。
@@ -691,25 +699,23 @@
         </div>
       </div>
 
+      <div class="me-sec">关于</div>
       <div class="card about">
         <!-- 版本号不写死在这里：app.js 的 APP_VERSION 是唯一来源，
              build_apk.py 和 version.json 都从那儿读。 -->
         <button class="row tap" id="btnUpdate">
-          <span class="k">检查更新</span>
+          <span class="k">关于与更新</span>
           <span class="rowend">
             <span class="v muted" id="meVersion">—</span>
             <svg class="rowico" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>
           </span>
         </button>
-        <!-- 0.39.1：原来这两句是「数据来自学校教务系统，只做读取，不会提交任何
-             申请、选课或修改。账号密码只存在你电脑本地的服务里，不经过任何第三方
-             服务器。」—— 第一句在说数据来源和保证，用户看不出跟自己有什么关系；
-             第二句是架构说明（「服务」对他来说是什么？）。压成一句：只读 + 密码在哪。 -->
-        <p class="sub" data-web="只读，不会替你提交任何东西。密码只存在你电脑上。"
-           data-app="只读，不会替你提交任何东西。密码只存在这台手机里。">
-          只读，不会替你提交任何东西。密码只存在你电脑上。
-        </p>
       </div>
+      <!-- 0.39.1：压成一句只读 + 密码位置说明，放在卡外作页脚注。 -->
+      <p class="me-foot" data-web="只读，不会替你提交任何东西。密码只存在你电脑上。"
+         data-app="只读，不会替你提交任何东西。密码只存在这台手机里。">
+        只读，不会替你提交任何东西。密码只存在你电脑上。
+      </p>
     </div>
   </section>
 

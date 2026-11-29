@@ -1416,7 +1416,7 @@ public class WebActivity extends Activity {
                     if (val.isEmpty()) continue;
                     try {
                         java.net.HttpCookie ck = new java.net.HttpCookie(name, val);
-                        ck.setDomain(host);       // 显式写，理由见上面 ⚠️
+                        ck.setDomain("chaoxing.com".equalsIgnoreCase(host) ? ".chaoxing.com" : host);
                         ck.setPath("/");
                         store.add(new java.net.URI("https://" + host + "/"), ck);
                         n++;
