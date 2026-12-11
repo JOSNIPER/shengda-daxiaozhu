@@ -136,7 +136,7 @@ python android/build_apk.py --clean --debug   # 调试包，连本机 mock
 
 ## 许可与参考来源
 
-- [MIT](LICENSE) 许可；基于**航院通**（Hobson，MIT）改造。
+- [MIT](LICENSE) 许可。当前 **2.x Kotlin / Compose 主线为独立重写**，界面与代码均未沿用航院通；历史 1.x WebView 版基于 [航院通](https://cnb.cool/Hobson2233/hangyuantong)（Hobson，MIT）改造，其版权声明按 MIT 要求保留在 [LICENSE](LICENSE) 中。
 - 刷步数模块协议参考 [mimotion](https://github.com/TonyJiangWJ/mimotion)（TonyJiangWJ，MIT），感谢其逆向工作。
-- 暖白配色与连续圆角参考 **FlClash** 及 `prism_ui`；上游设计记录归档在 [`docs/legacy-README.md`](docs/legacy-README.md)。
+- 暖白配色与连续圆角参考 **FlClash** 及 `prism_ui`；1.x 时期的设计记录归档在 [`docs/legacy-README.md`](docs/legacy-README.md)。
 - 教务系统为青果 KINGOSOFT，认证走 CAS 单点登录；本项目与学校无隶属关系，使用请遵守学校相关规定。
