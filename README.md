@@ -85,6 +85,8 @@
 
 从 2.0 起界面改为 Compose 原生渲染，不再依赖 WebView 与本地 Python 服务。
 
+> GitHub 语言条中的 JavaScript / Python 主要来自历史 1.x WebView 版源码；当前 2.x 主线为 Kotlin + Compose。
+
 ---
 
 ## 自己构建
