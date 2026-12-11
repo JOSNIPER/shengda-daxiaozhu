@@ -12,6 +12,13 @@
 
 </div>
 
+## 界面一览
+
+| 📅 课表 | 📚 学习通作业 | ⏰ 课前提醒 | 🎨 外观配色 |
+| :---: | :---: | :---: | :---: |
+| <a href="docs/screenshots/timetable.jpg"><img src="docs/screenshots/timetable.jpg" width="180" alt="课表周视图"></a> | <a href="docs/screenshots/homework.jpg"><img src="docs/screenshots/homework.jpg" width="180" alt="学习通未交作业"></a> | <a href="docs/screenshots/reminder.jpg"><img src="docs/screenshots/reminder.jpg" width="180" alt="课前通知设置"></a> | <a href="docs/screenshots/appearance.jpg"><img src="docs/screenshots/appearance.jpg" width="180" alt="显示设置与主题配色"></a> |
+| 周 / 日视图，同步后离线看 | 未交作业按截止时间排 | 提前多久自己定 | 米白默认，多套配色可换 |
+
 ---
 
 ## 为什么做这个
