@@ -11,5 +11,5 @@
 # Kotlin 原生版（app-kt/）与历史 Java/WebView 版并存。
 # 显式指定语言，确保 GitHub 语言条同时显示 Kotlin 与 Java，
 # 而不是被 linguist 只算成 JavaScript / Python。
-app-kt/app/src/**/*.kt linguist-language=Kotlin
-android/**/*.java linguist-language=Java
+*.kt linguist-language=Kotlin
+*.java linguist-language=Java
