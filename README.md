@@ -51,6 +51,7 @@
 ### 🚶 刷步数（Zepp Life / 华米）
 
 手动输入步数一键同步，账号本机加密保存；可设每日定时刷，与手动互不冲突。
+协议逆向自开源项目 [mimotion](https://github.com/TonyJiangWJ/mimotion)（TonyJiangWJ），在此致谢。
 > 这是本项目唯一访问第三方服务的模块，账号仅用于该同步。
 
 ### 🎨 外观与备份
@@ -136,5 +137,6 @@ python android/build_apk.py --clean --debug   # 调试包，连本机 mock
 ## 许可与参考来源
 
 - [MIT](LICENSE) 许可；基于**航院通**（Hobson，MIT）改造。
+- 刷步数模块协议参考 [mimotion](https://github.com/TonyJiangWJ/mimotion)（TonyJiangWJ，MIT），感谢其逆向工作。
 - 暖白配色与连续圆角参考 **FlClash** 及 `prism_ui`；上游设计记录归档在 [`docs/legacy-README.md`](docs/legacy-README.md)。
 - 教务系统为青果 KINGOSOFT，认证走 CAS 单点登录；本项目与学校无隶属关系，使用请遵守学校相关规定。
