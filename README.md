@@ -4,15 +4,36 @@
 
 教务系统是青果（KINGOSOFT），走 CAS 单点登录。这不是学校官方客户端，只是把本来要一次次打开教务网页才能看到的东西，收进一个手机上顺手的地方。
 
-当前版本 **1.27**（code 87）。两种形态共用同一套界面代码：
+## 两条版本线
+
+仓库里并存两代实现，安装包都在 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases)：
+
+| 版本线 | 技术栈 | 源码目录 | 现状 |
+| --- | --- | --- | --- |
+| **2.x（当前主线）** | Kotlin + Jetpack Compose 原生重构 | [`app-kt/`](app-kt/) | 持续更新，最新 **2.2.26**（code 293），安装包约 2 MB（已开 R8） |
+| 1.x（历史） | Python 服务 + WebView / Java 壳 | 根目录 `web/`、`android/`、`*.py` | v1.99 定格为终点；追求「秒启动、无材质渲染」可继续用 |
+
+> 两条线**包名相同、不能共存**，装 2.x 前请先卸掉旧版。当前推荐装 [最新版 2.2.26](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)。
+
+### 2.x 构建
+
+`app-kt/` 是一个完整的 Gradle / Kotlin 工程，用 Android Studio（或本机 Gradle 8.6）打开该目录：
+
+```bash
+cd app-kt
+gradle assembleRelease     # 产物 app/build/outputs/apk/release/app-release.apk
+```
+
+需 JDK 17 + Android SDK（compileSdk 35 / minSdk 26）。签名密钥不在仓库内，release 产物按惯例放在 `dist/`。已开启 R8 代码与资源压缩。
+
+### 1.x 使用方式（历史）
 
 | 形态 | 怎么用 | 谁去连教务 |
 | --- | --- | --- |
 | 网页版 | 电脑跑 `bridge.py`，手机浏览器打开同一 Wi-Fi 下的地址 | 电脑上的 Python 服务 |
 | APK | 装到手机上直接打开，不需要电脑 | App 原生 HTTP 层 |
 
-> 安装包在 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest) 上，也可以按下面的步骤自行构建。
-> 这一版仍是 debug 构建，尚未在校内真机上完整验证。
+> 1.x 安装包在 [v1.99 Release](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/tag/v1.99) 上，也可按下面的步骤自行构建。
 
 ---
 
@@ -93,20 +114,24 @@ node tests/parse_check.js          # 课表解析
 ## 项目结构
 
 ```
-├─ web/            界面：原生 HTML / CSS / JS，无框架无构建，WebView 直接加载
+├─ app-kt/         ★ 2.x 主线：Kotlin + Jetpack Compose 原生 App（Gradle 工程）
+│  ├─ app/src/main/java/…   31 个 Kotlin 源文件（UI / 网络 / 数据 / 通知）
+│  ├─ app/src/main/res/     图标、主题资源
+│  └─ app/build.gradle.kts  模块构建配置（R8 已开启）
+├─ web/            1.x 界面：原生 HTML / CSS / JS，无框架无构建，WebView 直接加载
 │  ├─ app.js       页面逻辑
 │  ├─ app.css      样式（含深色与课程块配色）
 │  └─ native.js    APK 侧的原生能力适配层
-├─ bridge.py       网页版本地服务（http.server + 路由）
+├─ bridge.py       1.x 网页版本地服务（http.server + 路由）
 ├─ kingo.py        青果教务取数
 ├─ config/         升达端点 / 离线 mock 端点
-├─ android/        APK 壳：Java + 资源 + 命令行打包脚本
+├─ android/        1.x APK 壳：Java + 资源 + 命令行打包脚本
 ├─ site/           发布页模板（占位符由构建脚本替换）
 ├─ tests/          回归测试与 Python / JS 对拍
 └─ docs/           历史设计记录
 ```
 
-技术栈：Python 3 标准库 + requests（后端）、原生 HTML / CSS / JS（前端）、Java（Android WebView 与 HTTP 桥）。没有前端构建步骤，改完 CSS / JS 刷新即可看到。
+技术栈：**2.x 为 Kotlin + Jetpack Compose（Material 3）原生**；1.x 为 Python 3 标准库 + requests（后端）、原生 HTML / CSS / JS（前端）、Java（Android WebView 与 HTTP 桥）。1.x 没有前端构建步骤，改完 CSS / JS 刷新即可看到。
 
 ---
 
