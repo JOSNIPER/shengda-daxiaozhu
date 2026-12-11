@@ -4,19 +4,18 @@
 
 教务系统是青果（KINGOSOFT），走 CAS 单点登录；学习通是泛雅平台。这不是学校官方客户端，只是把本来要一次次打开网页才能看到的东西，收进一个手机上顺手的地方。**纯只读**——不会代替你提交任何教务、考试或签到操作。
 
-## 三条版本线
+## 两条版本线
 
-仓库里并存三代实现，安装包都在 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases)（当前最新 **2.2.26**）：
+仓库里并存两代实现，安装包都在 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases)（当前最新 **2.2.26**）：
 
-| 形态 | 版本区间 | 技术栈 | 源码目录 | 现状 |
+| 版本线 | 版本区间 | 技术栈 | 源码目录 | 现状 |
 | --- | --- | --- | --- | --- |
-| ① WebView 混合 | 0.1.x → 1.33beta2 | Python 本地服务 + WebView / Java 壳 | 根目录 `web/`、`android/`、`*.py` | 已停止更新，约 566 KB，最轻 |
-| ② Kotlin 原生（无材质） | **2.0.0beta** | Jetpack Compose，无背景材质 | 当年轻量模式的源码快照已不存在，仅保留 APK | 追求「秒启动」，安装包在 Releases |
-| ③ Kotlin 原生 + 材质 | 2.0.x → **2.2.26** | Compose + 玻璃 / 配色体系 | [`app-kt/`](app-kt/) | 当前主线，最新 **2.2.26**（code 293），约 2 MB（已开 R8） |
+| ① WebView 混合（历史） | 0.1.x → 1.33beta2 | Python 本地服务 + WebView / Java 壳 | 根目录 `web/`、`android/`、`*.py` | 已停止更新，约 566 KB，最轻 |
+| ② Kotlin 原生（当前主线） | 2.0 → **2.2.26** | Jetpack Compose + 玻璃 / 配色体系 | [`app-kt/`](app-kt/) | 持续更新，最新 **2.2.26**（code 293），约 2 MB（已开 R8） |
 
-> 从 2.0.0beta 起界面改为 Compose 原生渲染，不再依赖 WebView 与本地 Python 服务；背景材质、动态玻璃与多套配色是在 2.0 正式版更新中才加入的。
+> 从 2.0 起界面改为 Compose 原生渲染，不再依赖 WebView 与本地 Python 服务。
 >
-> 三代**包名相同、不能共存**，装新版前请先卸掉旧版。
+> 两代**包名相同、不能共存**，装新版前请先卸掉旧版。
 
 ---
 
@@ -78,7 +77,7 @@ gradle assembleRelease     # 产物 app/build/outputs/apk/release/app-release.ap
 
 ## ① WebView 混合版（历史，止于 1.33beta2）
 
-以下内容只描述 **WebView 版**，不代表 Kotlin 主线的实现。这个形态约 566 KB、最轻，老设备可用 [1.33beta2](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/tag/v1.33-webview-final)；想要 Compose 原生但不加载材质渲染层，用 [2.0.0beta](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/tag/v2.0.0beta)。
+以下内容只描述 **WebView 版**，不代表 Kotlin 主线的实现。这个形态约 566 KB、最轻，老设备可用 [1.33beta2](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/tag/v1.33-webview-final)。
 
 ### 能做什么
 
