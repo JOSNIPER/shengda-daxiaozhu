@@ -70,7 +70,7 @@
 
 👉 **[前往 Releases 下载最新版 v2.2.26](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)**（约 2 MB，Android 6.0+）
 
-教务同步需要连接**校园网**；课表 / 成绩 / 学习通 / 提醒等大部分功能同步一次后即可离线查看。
+教务同步需处于校内网络环境；校外可用学校「零信任」VPN（aTrust，`atrust.shengda.edu.cn`）连接后再同步。课表 / 成绩 / 学习通 / 提醒等大部分功能同步一次后即可离线查看。
 
 > 两条版本线包名相同、不能共存；如果装过旧版（1.x WebView 版），请先卸载。
 
@@ -81,11 +81,11 @@
 | 版本线 | 版本区间 | 技术栈 | 源码目录 | 现状 |
 | --- | --- | --- | --- | --- |
 | **Kotlin 原生（当前主线）** | 2.0 → **2.2.26** | Jetpack Compose + 玻璃 / 配色体系 | [`app-kt/`](app-kt/) | 持续更新，最新 2.2.26（code 293），约 2 MB（R8） |
-| WebView 混合（历史） | 0.1.x → 1.33beta2 | Python 服务 + WebView / Java 壳 | 根目录 `web/`、`android/`、`*.py` | 已停止更新，约 566 KB，最轻 |
+| WebView 混合（历史） | 0.1.x → 1.33beta2 | Python 服务 + WebView / Java 壳 | 源码已移除，安装包见 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases) | 已停止更新，约 566 KB，最轻 |
 
 从 2.0 起界面改为 Compose 原生渲染，不再依赖 WebView 与本地 Python 服务。
 
-> GitHub 语言条中的 JavaScript / Python 主要来自历史 1.x WebView 版源码；当前 2.x 主线为 Kotlin + Compose。
+> 仓库现仅保留 2.x Kotlin / Compose 主线源码；1.x 历史版源码已从仓库移除，安装包仍保留在 Releases。
 
 ---
 
@@ -100,27 +100,7 @@ gradle assembleRelease     # 产物 app/build/outputs/apk/release/app-release.ap
 
 需 JDK 17 + Android SDK（compileSdk 34 / minSdk 23 / targetSdk 34）。签名密钥不在仓库内，已开启 R8 代码与资源压缩。
 
-<details>
-<summary>历史 WebView 版怎么跑（1.x）</summary>
-
-网页版依赖 Python 3 + `requests` / `pycryptodome` / `qrcode`：
-
-```bash
-pip install requests pycryptodome qrcode
-python bridge.py --port 8788
-```
-
-1.x APK 走 `aapt2 → javac → d8 → zipalign → apksigner`：
-
-```bash
-python android/build_apk.py --clean           # 正式包
-python android/build_apk.py --clean --debug   # 调试包，连本机 mock
-```
-
-回归测试：`python tests/test_w2_kingo.py`、`node tests/parse_check.js`。
-该形态限制：考试安排与空闲教室不做，智慧门户 / 一卡通未适配。
-
-</details>
+1.x WebView 历史版源码已从仓库移除，安装包仍可在 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases) 下载。
 
 ---
 
@@ -131,10 +111,7 @@ python android/build_apk.py --clean --debug   # 调试包，连本机 mock
 │  ├─ app/src/main/java/…   31 个 Kotlin 源文件（UI / 网络 / 数据 / 通知）
 │  ├─ app/src/main/res/     图标、主题资源
 │  └─ app/build.gradle.kts  模块构建配置（R8 已开启）
-├─ web/           1.x 界面：原生 HTML / CSS / JS，WebView 直接加载
-├─ bridge.py      1.x 网页版本地服务
-├─ android/       1.x APK 壳：Java + 命令行打包脚本
-└─ docs/          历史设计记录
+└─ docs/          界面截图
 ```
 
 ## 参与
@@ -146,5 +123,5 @@ python android/build_apk.py --clean --debug   # 调试包，连本机 mock
 
 - [MIT](LICENSE) 许可。当前 **2.x Kotlin / Compose 主线为独立重写**，界面与代码均未沿用航院通；历史 1.x WebView 版基于 [航院通](https://cnb.cool/Hobson2233/hangyuantong)（Hobson，MIT）改造，其版权声明按 MIT 要求保留在 [LICENSE](LICENSE) 中。
 - 刷步数模块协议参考 [mimotion](https://github.com/TonyJiangWJ/mimotion)（TonyJiangWJ，MIT），感谢其逆向工作。
-- 暖白配色与连续圆角参考 **FlClash** 及 `prism_ui`；1.x 时期的设计记录归档在 [`docs/legacy-README.md`](docs/legacy-README.md)。
+- 暖白配色与连续圆角参考 **FlClash** 及 `prism_ui`；早期设计记录随 1.x 源码一并归档，不再随仓库分发。
 - 教务系统为青果 KINGOSOFT，认证走 CAS 单点登录；本项目与学校无隶属关系，使用请遵守学校相关规定。
