@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文 HTTP 收窄：默认禁止 cleartext，只放开两个确有必要走 http 的校内域名。
+  1) jw.shengda.edu.cn：学校 CAS 服务票据回调只能是 http://…/caslogin；
+  2) chaoxing.com：超星页面内部会跳 http://i.chaoxing.com/base?ws=1…，
+     https 版本会 302 到登录页且 refer 仍指向该 http 地址，无法靠升级协议规避。
+  其余域名（公告 / 华米 / 站外链接）一律强制 HTTPS。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">jw.shengda.edu.cn</domain>
+        <domain includeSubdomains="true">chaoxing.com</domain>
+    </domain-config>
+</network-security-config>

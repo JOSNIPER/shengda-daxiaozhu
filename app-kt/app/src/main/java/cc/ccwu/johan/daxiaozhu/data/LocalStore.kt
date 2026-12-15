@@ -136,7 +136,13 @@ class LocalStore(context: Context) {
     fun loadProfile(): StudentProfile {
         // 🔧 2.3.0 外校模式 / ext 版：没有教务账号也要能读到导入或用户编辑过的个人信息
         if (!isExternalMode() && !EXT_EDITION && sp.getString("jw_user", "").isNullOrBlank()) return StudentProfile()
-        val raw = sp.getString("profile", null) ?: return StudentProfile()
+        val stored = sp.getString("profile", null) ?: return StudentProfile()
+        // 🔴 安全：姓名/学号/班级/专业整体加密落盘；旧明文读到即迁移重写。
+        val raw = CredentialCipher.decrypt(ctx, stored)
+            ?: return StudentProfile()
+        if (!CredentialCipher.isEncrypted(stored)) {
+            sp.edit().putString("profile", CredentialCipher.encrypt(ctx, raw)).apply()
+        }
         return try {
             val o = JSONObject(raw)
             StudentProfile(
@@ -161,7 +167,7 @@ class LocalStore(context: Context) {
             put("college", p.college)
             put("enrolledYear", p.enrolledYear)
         }
-        sp.edit().putString("profile", o.toString()).apply()
+        sp.edit().putString("profile", CredentialCipher.encrypt(ctx, o.toString())).apply()
     }
 
     fun saveJwCred(user: String, pass: String) {
@@ -198,8 +204,23 @@ class LocalStore(context: Context) {
         sp.edit().remove("cx_phone").remove("cx_pass").remove("cx_data").apply()
     }
 
-    fun saveCookiesJson(json: String) { sp.edit().putString("http_cookies", json).apply() }
-    fun loadCookiesJson(): String = sp.getString("http_cookies", "[]") ?: "[]"
+    /**
+     * 🔴 安全：http_cookies 含 CASTGC（等价免密登录凭证），必须加密落盘。
+     * 读到旧明文自动加密重写；解密失败降级为空 Cookie 触发重新登录，不崩溃。
+     */
+    fun saveCookiesJson(json: String) {
+        sp.edit().putString("http_cookies", CredentialCipher.encrypt(ctx, json)).apply()
+    }
+
+    fun loadCookiesJson(): String {
+        val stored = sp.getString("http_cookies", "") ?: ""
+        if (stored.isBlank()) return "[]"
+        val plain = CredentialCipher.decrypt(ctx, stored) ?: return "[]"
+        if (!CredentialCipher.isEncrypted(stored)) {
+            sp.edit().putString("http_cookies", CredentialCipher.encrypt(ctx, plain)).apply()
+        }
+        return plain
+    }
 
     fun clearJwSyncedData() {
         sp.edit().remove("profile").remove("courses").remove("grades").apply()

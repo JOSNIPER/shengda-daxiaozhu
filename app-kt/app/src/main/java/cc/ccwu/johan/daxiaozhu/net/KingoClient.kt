@@ -124,9 +124,9 @@ object KingoClient {
         if (tgt.isNullOrBlank()) {
             throw KingoException("登录没成功（未返回票据，HTTP ${resp.code}）", "auth")
         }
-        if (CookieHttp.getCookie("CASTGC").isBlank()) {
-            CookieHttp.setCookie("cas.shengda.edu.cn", "CASTGC", tgt)
-        }
+        // 🔴 无条件覆盖：旧 CASTGC 即使非空也可能是上月过期的票据。
+        //    曾经这里判空才写，导致重新登录拿到新 TGT 却仍用旧 TGT 换票 → 500 无 ST。
+        CookieHttp.setCookie("cas.shengda.edu.cn", "CASTGC", tgt)
     }
 
     private fun casExchange(tgt: String): String {
@@ -257,9 +257,8 @@ object KingoClient {
         return SyncResult(
             profile = profile,
             semester = semesterName,
-            // 本校没有「学期总周数」权威端点（config/shengda.json:87-90 为 null），
-            // 用课表里实测的最大周次兜底即可。旧版强行 coerceAtLeast(16) 会把
-            // 8 周学期拉成 16 周，且每次同步覆盖用户在学期设置里改的值。
+            // 本校没有「学期总周数」权威端点，用课表里实测的最大周次兜底即可。
+            // 不要强行拉到固定下限：会把短学期拉长，且每次同步覆盖用户在学期设置里改的值。
             totalWeeks = maxW.coerceAtLeast(1),
             unitCount = units.coerceAtLeast(1),
             courses = courses,
@@ -285,10 +284,10 @@ object KingoClient {
         val name = findField("姓名[：:]\\s*([^\\s：:]+)").ifBlank { "同学" }
         val clazz = findField("(?:所在)?班级[：:]\\s*([^\\s：:]+)")
         // 🔴 本校教务「学籍档案」页未抓，课表页头部也没有「学院：」字段。
-        //    旧版 kingo.py:705-711 的做法是：学号/姓名/班级照实取，学院/专业
-        //    尽量从班级名拆，拆不出就留空——宁可空着，绝不编造。
+        //    学号/姓名/班级照实取，学院/专业尽量从班级名拆，拆不出就留空——
+        //    宁可空着，绝不编造。
         val college = findField("(?:学院|院系)[：:]\\s*([^\\s：:]+)")
-        // 「2024级软件工程本科2班」→「软件工程」；去掉级/本专科/班尾。
+        // 「2023级某某专业本科1班」→「某某专业」；去掉级/本专科/班尾。
         val major = clazz
             .replace(Regex("^\\d{4}级"), "")
             .replace(Regex("(?:本|专)科.*$"), "")
@@ -325,8 +324,7 @@ object KingoClient {
                         val periods = if (pm.find()) {
                             val a = pm.group(1)!!.toInt()
                             val b = pm.group(2)!!.toInt()
-                            // 旧版 table_parser.py:359-361 / native.js:1611 上限为 30，
-                            // 20 会把第 21-30 节的课整门丢掉。
+                            // 节次上限放到 30：上限设为 20 会把第 21-30 节的课整门丢掉。
                             if (a in 1..b && b <= 30) (a..b).toList() else emptyList()
                         } else emptyList()
                         val weeks = parseWeekNumbers(spec.substringBefore("["))

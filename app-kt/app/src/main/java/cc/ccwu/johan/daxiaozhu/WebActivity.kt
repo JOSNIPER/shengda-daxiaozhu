@@ -1,8 +1,11 @@
 package cc.ccwu.johan.daxiaozhu
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -35,18 +38,43 @@ class WebActivity : ComponentActivity() {
     private var webView: WebView? = null
     private var desktopMode = false
 
+    /** 🔴 安全：内置 WebView 只放行本校与学习通，Cookie 也只注入这两个域。 */
+    private fun isAllowed(host: String?): Boolean {
+        val h = (host ?: "").lowercase().trim().trimStart('.')
+        return h == "shengda.edu.cn" || h.endsWith(".shengda.edu.cn") ||
+            h == "chaoxing.com" || h.endsWith(".chaoxing.com")
+    }
+
+    private fun hostOf(url: String?): String = try {
+        Uri.parse(url ?: "").host.orEmpty()
+    } catch (_: Throwable) { "" }
+
+    /** 白名单外的链接交系统浏览器，App 内 WebView 不加载、不注入 Cookie。 */
+    private fun openInSystemBrowser(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Throwable) { /* 没装浏览器就算了，不崩 */ }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val url = intent.getStringExtra("url") ?: "https://i.chaoxing.com"
+        var url = intent.getStringExtra("url") ?: "https://i.chaoxing.com"
         val title = intent.getStringExtra("title") ?: "网页"
 
-        // 把原生登录后拿到的 Cookie 注入 Android WebView CookieManager，免登录直达
+        // 入口 URL 校验：非白名单域名直接丢给系统浏览器，本页关闭
+        if (!isAllowed(hostOf(url))) {
+            openInSystemBrowser(url)
+            finish()
+            return
+        }
+
+        // 把原生登录后拿到的 Cookie 注入 WebView CookieManager（仅白名单域），免登录直达
         val wcm = CookieManager.getInstance()
         wcm.setAcceptCookie(true)
         CookieHttp.cookieManager.cookieStore.cookies.forEach { c ->
             val dom = (c.domain ?: "").trim()
-            if (dom.isNotBlank()) {
+            if (dom.isNotBlank() && isAllowed(dom)) {
                 val hostUrl = "https://${dom.trimStart('.')}/"
                 wcm.setCookie(hostUrl, "${c.name}=${c.value}; domain=$dom; path=${c.path ?: "/"}")
             }
@@ -57,6 +85,7 @@ class WebActivity : ComponentActivity() {
             DaXiaoZhuTheme {
                 val c = LocalDzxColors.current
                 var curTitle by remember { mutableStateOf(title) }
+                var curHost by remember { mutableStateOf(hostOf(url)) }
                 BackHandler {
                     val wv = webView
                     if (wv != null && wv.canGoBack()) {
@@ -76,15 +105,24 @@ class WebActivity : ComponentActivity() {
                         IconButton(onClick = { finish() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "关闭", tint = c.text)
                         }
-                        Text(
-                            curTitle,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                curTitle,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = c.text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            // 🔴 安全：标题下显示当前域名，方便分辨真页与钓鱼页
+                            Text(
+                                curHost,
+                                fontSize = 10.sp,
+                                color = c.sub,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         IconButton(onClick = {
                             desktopMode = !desktopMode
                             webView?.settings?.apply {
@@ -117,9 +155,24 @@ class WebActivity : ComponentActivity() {
                                 settings.displayZoomControls = false
                                 wcm.setAcceptThirdPartyCookies(this, true)
                                 webViewClient = object : WebViewClient() {
+                                    /** 页面内跳转也守白名单：非本校/学习通链接交系统浏览器。 */
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?, request: WebResourceRequest?
+                                    ): Boolean {
+                                        val u = request?.url?.toString().orEmpty()
+                                        if (u.startsWith("http://") || u.startsWith("https://")) {
+                                            if (!isAllowed(hostOf(u))) {
+                                                openInSystemBrowser(u)
+                                                return true
+                                            }
+                                        }
+                                        return false
+                                    }
+
                                     override fun onPageFinished(view: WebView?, u: String?) {
                                         val pt = view?.title?.trim()
                                         if (!pt.isNullOrBlank()) curTitle = pt
+                                        u?.let { curHost = hostOf(it) }
                                     }
                                 }
                                 loadUrl(url)

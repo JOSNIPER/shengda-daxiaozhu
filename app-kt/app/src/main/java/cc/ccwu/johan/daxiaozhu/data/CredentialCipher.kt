@@ -62,20 +62,26 @@ object CredentialCipher {
         }
     }
 
+    /**
+     * 判断是否为密文：加密产物是 Base64("v1:" + IV + 密文)，
+     * Base64 字符串本身不会以 "v1:" 开头，必须先解码再看前缀。
+     */
+    fun isEncrypted(stored: String): Boolean {
+        if (stored.isBlank()) return false
+        return try {
+            val raw = Base64.decode(stored, Base64.NO_WRAP)
+            raw.size >= 3 && String(raw.copyOfRange(0, 3), Charsets.US_ASCII) == "v1:"
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     /** 兼容迁移：明文历史值原样返回；密文解不开返回 null。 */
+    @Suppress("UNUSED_PARAMETER")
     fun decrypt(ctx: Context, stored: String): String? {
         if (stored.isEmpty()) return ""
-        if (!stored.startsWith("v1:")) {
-            // 历史明文：直接沿用，下次保存时会被加密覆盖。
-            return try {
-                Base64.decode(stored, Base64.NO_WRAP).let { raw ->
-                    if (raw.size > 3 && String(raw.copyOfRange(0, 3), Charsets.US_ASCII) == "v1:") null
-                    else stored
-                }
-            } catch (_: Throwable) {
-                stored
-            }
-        }
+        // 历史明文（不是 v1: 密文）原样沿用，下次保存时会被加密覆盖。
+        if (!isEncrypted(stored)) return stored
         return try {
             val raw = Base64.decode(stored, Base64.NO_WRAP)
             if (raw.size < 3 + IV_LEN) return null

@@ -110,6 +110,11 @@ object CookieHttp {
     }
 
     fun setCookie(domain: String, name: String, value: String) {
+        // 先删所有同名 Cookie 再写：历史上可能留下 domain 写法不同的同名项
+        // （如 .cas.shengda.edu.cn），只 add 会被 getCookie 的 firstOrNull 取到旧值。
+        cookieManager.cookieStore.cookies
+            .filter { it.name == name }
+            .forEach { cookieManager.cookieStore.remove(URI("https://${it.domain ?: domain}/"), it) }
         val c = HttpCookie(name, value).apply {
             this.domain = domain
             path = "/"

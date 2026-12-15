@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.MenuBook
@@ -21,8 +22,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -463,7 +466,7 @@ private fun ChaoxingTab(state: MainState) {
                 onClick = { state.refreshCxProgressInBackground() }
             )
             ChaoxingAction(
-                title = "打开网页",
+                title = "个人主页",
                 icon = Icons.Outlined.OpenInBrowser,
                 modifier = Modifier.weight(1f),
                 onClick = { state.openWeb("https://i.chaoxing.com", "学习通") }
@@ -511,11 +514,6 @@ private fun ChaoxingTab(state: MainState) {
                     color = c.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
-                )
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
-                    color = c.accent,
-                    trackColor = c.fill
                 )
             }
         }
@@ -704,13 +702,10 @@ private fun ChaoxingTab(state: MainState) {
         val showing = baseCourses.filter { it.title.contains(courseQuery.trim(), ignoreCase = true) }
         val olderCount = data.courses.size - recent.size
 
-        OutlinedTextField(
+        DzxSearchField(
             value = courseQuery,
             onValueChange = { courseQuery = it },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("搜索课程") },
-            label = { Text("课程") }
+            placeholder = "搜索课程"
         )
 
         DzxCard {
@@ -734,23 +729,12 @@ private fun ChaoxingTab(state: MainState) {
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Text(crs.title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            progress?.let { p ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (p.hasRatio && p.total > 0) {
-                                        LinearProgressIndicator(
-                                            progress = { p.percent },
-                                            modifier = Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(99.dp)),
-                                            color = if (p.hasRatio && p.total > 0 && p.pending == 0) c.accent else c.sub,
-                                            trackColor = c.fill
-                                        )
-                                    }
-                                    Text(
-                                        if (p.hasRatio && p.total > 0) "${p.label} 任务点" else p.label,
-                                        fontSize = 11.sp,
-                                        color = if (p.hasRatio && p.total > 0 && p.pending == 0) c.accent else c.sub
-                                    )
-                                }
-                            }
+                            // 固定保留这一行：同步前后课程条高度不变；只写 15/15 这类进度文字，不放进度条。
+                            Text(
+                                progress?.label ?: "—/—",
+                                fontSize = 11.sp,
+                                color = if (isComplete) c.accent else c.sub
+                            )
                         }
                         Text(if (isComplete) "已完成" else "进入 ›", fontSize = 12.sp, color = if (isComplete) c.accent else c.sub, modifier = Modifier.padding(start = 8.dp))
                     }
@@ -764,5 +748,38 @@ private fun ChaoxingTab(state: MainState) {
                 modifier = Modifier.padding(start = 4.dp).clickable { showAllCourses = !showAllCourses }
             )
         }
+    }
+}
+
+/** 和全局 DzxBindField 同款：扁平小圆角、上/下小字、44dp 高，不用 Material 浮动 label。 */
+@Composable
+private fun DzxSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalDzxColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.card)
+            .border(1.dp, c.lineStrong, RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, fontSize = 13.sp, color = c.ter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = 13.sp, color = c.text, lineHeight = 19.sp),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }

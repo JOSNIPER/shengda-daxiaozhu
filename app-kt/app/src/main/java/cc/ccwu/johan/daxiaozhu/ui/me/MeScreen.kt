@@ -665,11 +665,8 @@ fun AboutAppPage(state: MainState, onBack: () -> Unit) {
             DzxSectionTitle("相关链接")
             DzxCard {
                 Column(Modifier.padding(vertical = 4.dp)) {
-                    // 🔧 ext 版不展示工作室链接（升达专属组织）
-                    listOfNotNull(
+                    listOf(
                         Triple("GitHub 开源仓库", "github.com/JOSNIPER/shengda-daxiaozhu", "https://github.com/JOSNIPER/shengda-daxiaozhu"),
-                        if (cc.ccwu.johan.daxiaozhu.data.EXT_EDITION) null
-                        else Triple("升达网络技术工作室", "josniper.github.io/sd-net-studio", "https://josniper.github.io/sd-net-studio/"),
                         Triple("作者主页", "johan.ccwu.cc", "https://johan.ccwu.cc/")
                     ).forEach { (title, sub, url) ->
                         Row(
@@ -1108,7 +1105,6 @@ private fun ProfileSheet(state: MainState, onDismiss: () -> Unit) {
             Text("个人信息", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             DzxBindField("姓名", name, { name = it }, Modifier.fillMaxWidth(), placeholder = "你的名字")
             DzxBindField("学号", sid, { sid = it }, Modifier.fillMaxWidth(), placeholder = "学号 / 工号，可留空")
-            DzxBindField("学校 / 学院", college, { college = it }, Modifier.fillMaxWidth(), placeholder = "如：某某大学")
             DzxBindField("专业", major, { major = it }, Modifier.fillMaxWidth(), placeholder = "专业名称")
             DzxBindField("班级", cls, { cls = it }, Modifier.fillMaxWidth(), placeholder = "如：软工2301")
             Text(
@@ -1571,11 +1567,11 @@ fun ArchivePage(state: MainState, onBack: () -> Unit) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(c.fill).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text("📦 一份备份装下整个软件：个人信息、课表、每门课的待办与提醒", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
+                Text("📦 一份备份装下课表、每门课的待办与提醒", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
                 Text("🗓 还有自定义日程、作息时间和课程颜色", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
-                Text("📱 换手机：点「复制备份数据」带走，新设备粘贴即可完整恢复", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
-                Text("✏️ 改名字、加待办、改作息后，复制出来的一定是最新的", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
-                Text("🔒 备份数据里永远不含任何账号密码", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
+                Text("📱 换手机：点「复制备份数据」带走，新设备粘贴即可恢复课表", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
+                Text("✏️ 加待办、改作息后，复制出来的一定是最新的", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
+                Text("🔒 只备份学习数据：不含姓名、学号、班级，也不含任何账号密码", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1747,7 +1743,7 @@ private fun AboutAuthorSheet(state: MainState, onDismiss: () -> Unit) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("JOSNIPER", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text("郑州升达经贸管理学院 · 升达网络技术工作室", fontSize = 12.sp, color = c.sub)
+                    Text("独立开发者", fontSize = 12.sp, color = c.sub)
                 }
             }
 
@@ -1761,12 +1757,11 @@ private fun AboutAuthorSheet(state: MainState, onDismiss: () -> Unit) {
                 )
             }
 
-            // 链接（GitHub 仓库 / 工作室 / 作者主页）
+            // 链接（GitHub 仓库 / 作者主页）
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("链接", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
                 listOf(
                     Triple("GitHub 开源仓库", "github.com/JOSNIPER/shengda-daxiaozhu", "https://github.com/JOSNIPER/shengda-daxiaozhu"),
-                    Triple("升达网络技术工作室", "josniper.github.io/sd-net-studio", "https://josniper.github.io/sd-net-studio/"),
                     Triple("作者主页", "johan.ccwu.cc", "https://johan.ccwu.cc/")
                 ).forEach { (title, sub, url) ->
                     Row(
@@ -1791,11 +1786,11 @@ private fun AboutAuthorSheet(state: MainState, onDismiss: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("本次更新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
                 listOf(
-                    "修复「跟随系统字体大小」实际未生效的问题，现在开启后是真跟随系统字号",
-                    "系统字体放大后，显示设置里的开关行标题不再被挤成两行",
-                    "课前通知改为独立设置页，提前时间和通知 / 精确闹钟权限集中管理",
-                    "学习通课程进度改为读取新版章节页，进度数字显示在课程列表「进入」左侧",
-                    "登录学习通后自动刷新一次课程进度，备份页也改名并调整了说明排版"
+                    "个人信息弹窗移除「学校 / 学院」输入框，减少不必要的信息收集",
+                    "学习通「打开网页」改名「个人主页」，课程搜索框统一为全局扁平样式",
+                    "章节进度不再显示进度条，只写 15/15 这类数字，课程条高度保持不动",
+                    "备份只含课表等学习数据，不含姓名、学号、班级和任何账号密码",
+                    "账号密码、Cookie 与个人信息改为本机加密保存，密钥不可导出"
                 ).forEach { Text("· $it", fontSize = 12.sp, color = c.text, lineHeight = 18.sp) }
             }
 

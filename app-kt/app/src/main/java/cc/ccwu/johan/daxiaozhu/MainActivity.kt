@@ -380,5 +380,3 @@ private fun DaXiaoZhuApp(
         }
     }
 }
-
-// Kotlin/Compose mainline - see README for build instructions.

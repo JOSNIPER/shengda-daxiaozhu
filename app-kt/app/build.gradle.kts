@@ -11,8 +11,8 @@ android {
         applicationId = "cc.ccwu.johan.daxiaozhu"
         minSdk = 23
         targetSdk = 34
-        versionCode = 293
-        versionName = "2.2.26"
+        versionCode = 294
+        versionName = "2.2.27"
     }
 
     // 主包只有本校版：外校版是独立项目，不在本工程出包。

@@ -7,12 +7,13 @@ import org.json.JSONObject
  * 🔧 全量档案 JSON（路线 B：JSON 是内部存储的实时派生视图）。
  *
  * 设计见 docs/PROFILE-JSON-DESIGN-2026-12-04.md。要点：
- * - 一份 JSON 包含：个人信息、学期与作息、课表（含每门课的待办/提醒）、
+ * - 一份 JSON 包含：学期与作息、课表（含每门课的待办/提醒）、
  *   自定义课程/日程、课程颜色、隐藏列表 —— 课表信息和待办信息放一起。
- * - 导出 = 从内部数据实时推导，改名字/加待办/改作息后导出的 JSON 立刻是新值。
+ * - 导出 = 从内部数据实时推导，改完待办/作息后导出的 JSON 立刻是新值。
  * - 导入分两档：「仅导入课表」（AI 生成的，只覆盖课表相关部分）/
- *   「全量恢复」（换机复制粘贴的完整档案，整体覆盖）。
- * - 安全红线：档案里永远不包含任何账号密码凭据。
+ *   「全量恢复」（复制粘贴的档案，整体覆盖学习数据）。
+ * - 安全红线：档案里不含任何账号密码凭据，也不含姓名/学号/班级等个人信息
+ *   （姓名+学号+课表是诈骗话术原料）；导入时不会覆盖本机真实个人信息。
  *
  * 兼容三种输入：v2 档案（type=daxiaozhu-profile）、v1 课表（type=daxiaozhu-timetable，
  * 即 TimetableJson 的输出）、旧备份格式（顶层 customCourses/customEvents/courseNotes）。
@@ -41,7 +42,8 @@ object ProfileJson {
         val hasFullCustom: Boolean get() = customCourses != null || customEvents != null
     }
 
-    /** ⚠️ 导出禁止包含 zeppUser/zeppPassEnc/jw/cx 等任何凭据字段。 */
+    /** ⚠️ 导出禁止包含 zeppUser/zeppPassEnc/jw/cx 等任何凭据字段，也不含个人信息。 */
+    @Suppress("UNUSED_PARAMETER")
     fun export(
         profile: StudentProfile,
         settings: AppSettings,
@@ -54,13 +56,9 @@ object ProfileJson {
         root.put("version", 2)
         root.put("type", TYPE)
 
-        root.put("profile", JSONObject().apply {
-            put("name", profile.name)
-            put("school", profile.college)
-            put("studentId", profile.studentId)
-            put("major", profile.major)
-            put("className", profile.className)
-        })
+        // 🔴 安全：导出只含课表 / 课程 / 作息 / 自定义日程 / 颜色等学习数据，
+        //    不含姓名、学号、学院、专业、班级等个人信息 —— 姓名+学号+课表是诈骗话术原料。
+        //    参数 profile 保留仅为兼容调用签名，不写入 JSON。
 
         root.put("semester", JSONObject().apply {
             put("name", settings.semester)
