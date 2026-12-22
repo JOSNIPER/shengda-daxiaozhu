@@ -59,7 +59,7 @@ class LocalStore(context: Context) {
             AppSettings(
                 semester = o.optString("semester", "2026-2027 学年 第一学期"),
                 startDate = o.optString("startDate", "2026-09-07"),
-                totalWeeks = o.optInt("totalWeeks", 16).coerceIn(1, 60),
+                totalWeeks = o.optInt("totalWeeks", 18).coerceIn(1, 60),
                 unitCount = o.optInt("unitCount", 10).coerceIn(8, 14),
                 fiveDay = o.optBoolean("fiveDay", false),
                 viewMode = o.optString("viewMode", "week"),
@@ -764,15 +764,15 @@ class LocalStore(context: Context) {
     }
 
     private fun defaultDemoCourses(): List<CourseItem> {
-        val w1to16 = (1..16).toList()
+        val w1to18 = (1..18).toList()
         return listOf(
-            CourseItem("DEMO101", "高等数学（示例）", "李老师", "教学楼 A101", w1to16,
+            CourseItem("DEMO101", "高等数学（示例）", "李老师", "教学楼 A101", w1to18,
                 listOf(CourseSlot(0, 0), CourseSlot(0, 1), CourseSlot(2, 4), CourseSlot(2, 5))),
-            CourseItem("DEMO102", "大学英语（示例）", "王老师", "教学楼 B203", w1to16,
+            CourseItem("DEMO102", "大学英语（示例）", "王老师", "教学楼 B203", w1to18,
                 listOf(CourseSlot(1, 2), CourseSlot(1, 3), CourseSlot(3, 0), CourseSlot(3, 1))),
-            CourseItem("DEMO103", "程序设计基础（示例）", "陈老师", "实验楼 C305", w1to16,
+            CourseItem("DEMO103", "程序设计基础（示例）", "陈老师", "实验楼 C305", w1to18,
                 listOf(CourseSlot(2, 0), CourseSlot(2, 1))),
-            CourseItem("DEMO104", "线性代数（示例）", "张老师", "教学楼 A204", w1to16,
+            CourseItem("DEMO104", "线性代数（示例）", "张老师", "教学楼 A204", w1to18,
                 listOf(CourseSlot(4, 2), CourseSlot(4, 3))),
         )
     }

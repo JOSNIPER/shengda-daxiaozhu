@@ -72,7 +72,7 @@ object TimetableJson {
         if (so.has("startDate") && !startDateOk) {
             warnings.add("开学日期「$startDateRaw」格式不对（要 yyyy-MM-dd），导入时需要手动选")
         }
-        val totalWeeks = (so.optInt("totalWeeks", 16)).coerceIn(1, 60)
+        val totalWeeks = (so.optInt("totalWeeks", 18)).coerceIn(1, 60)
         val unitCount = (so.optInt("unitCount", 10)).coerceIn(8, 14)
 
         // ── periods（作息）──

@@ -354,7 +354,7 @@ object KingoClient {
         if (courses.isEmpty() && !flat.contains("学号") && !flat.contains("星期")) {
             throw KingoException("课表页未返回有效内容，请重新登录再试", "auth")
         }
-        val maxWeek = courses.flatMap { it.weeks }.maxOrNull() ?: 16
+        val maxWeek = courses.flatMap { it.weeks }.maxOrNull() ?: 18
         val maxPeriod = (courses.flatMap { it.slots }.maxOfOrNull { it.period } ?: 9) + 1
         return ParsedKbt(
             profile = StudentProfile(

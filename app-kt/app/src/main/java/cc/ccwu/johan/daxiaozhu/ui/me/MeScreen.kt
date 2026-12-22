@@ -1192,7 +1192,7 @@ fun SettingsPage(state: MainState, onBack: () -> Unit) {
                         text = "保存",
                         modifier = Modifier.fillMaxWidth(),
                         onClick = {
-                            val w = (weeks.toIntOrNull() ?: 16).coerceIn(1, 60)
+                            val w = (weeks.toIntOrNull() ?: 18).coerceIn(1, 60)
                             state.updateSettings {
                                 it.copy(
                                     semester = sem.trim().ifBlank { it.semester },

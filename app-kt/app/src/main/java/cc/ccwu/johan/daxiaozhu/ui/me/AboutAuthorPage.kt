@@ -121,6 +121,7 @@ fun AboutAuthorPage(state: MainState, onBack: () -> Unit) {
                 version = "v${BuildConfig.VERSION_NAME}",
                 tag = "当前版本",
                 items = listOf(
+                    "默认学期总周数由 16 周改为 18 周",
                     "关于作者与更新改为独立页面，不再用底部浮窗",
                     "同步被风控拦截或失败时，概览会持续提示当前显示的是上次同步的数据",
                     "项目分层解耦：数据模型与配色下沉 data 层，学习通同步规则抽到 domain 层",

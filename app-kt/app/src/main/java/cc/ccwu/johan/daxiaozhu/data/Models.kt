@@ -84,7 +84,7 @@ data class StudentProfile(
 data class AppSettings(
     val semester: String = "2026-2027 学年 第一学期",
     val startDate: String = "2026-09-07",
-    val totalWeeks: Int = 16,
+    val totalWeeks: Int = 18,
     val unitCount: Int = 10,
     val fiveDay: Boolean = false,
     val viewMode: String = "week",        // week | day
