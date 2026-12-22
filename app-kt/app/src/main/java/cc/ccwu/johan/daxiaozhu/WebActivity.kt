@@ -72,6 +72,12 @@ class WebActivity : ComponentActivity() {
         // 把原生登录后拿到的 Cookie 注入 WebView CookieManager（仅白名单域），免登录直达
         val wcm = CookieManager.getInstance()
         wcm.setAcceptCookie(true)
+        // 🔴 2.2.29：先清掉 WebView 里的旧 Cookie 再注入。
+        //    之前只做 add，WebView 残留的旧 space 会话 Cookie（spaceFidEnc/siteRole 等）
+        //    会和刚注入的 _uid/vc3 冲突，i.chaoxing.com 判定会话失效 → 跳回登录页。
+        //    清空后只保留原生会话，个人主页恢复免登录直达。
+        wcm.removeAllCookies(null)
+        wcm.flush()
         CookieHttp.cookieManager.cookieStore.cookies.forEach { c ->
             val dom = (c.domain ?: "").trim()
             if (dom.isNotBlank() && isAllowed(dom)) {

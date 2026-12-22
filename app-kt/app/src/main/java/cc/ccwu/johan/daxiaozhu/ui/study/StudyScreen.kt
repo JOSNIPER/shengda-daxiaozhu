@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -108,7 +110,7 @@ fun StudyScreen(state: MainState) {
         )
 
         if (external) {
-            // 单 tab 也保持同一套胶囊视觉，但不可切换
+            // 外校模式：单 tab 也保持同一套胶囊视觉，但不可切换
             MajorSegmentedBar(
                 items = listOf("学习通"),
                 selectedIndex = 0,
@@ -117,32 +119,63 @@ fun StudyScreen(state: MainState) {
                 glass = SegmentedGlass.GLASS,
                 backdrop = LocalBackdropEnabled.current
             )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ChaoxingTab(state)
+            }
         } else {
+            // 🔧 2.2.29：学习通移到最左 →「学习通 / 课程 / 成绩」，整页支持左右滑动。
+            //   studyTab 与 pager 双向同步：点标签跳页、滑动也更新标签选中态。
+            val pagerState = rememberPagerState(initialPage = state.studyTab, pageCount = { 3 })
+            val scope = rememberCoroutineScope()
+            // pager 是唯一权威：页面滑动/动画落位后同步 studyTab。
+            LaunchedEffect(pagerState.currentPage) { state.studyTab = pagerState.currentPage }
+            // 外部（如学习通登录成功）直接改 studyTab 时，把 pager 带过去。
+            // 用 targetPage 判断，避免动画进行中被旧值回滚。
+            LaunchedEffect(state.studyTab) {
+                if (pagerState.targetPage != state.studyTab) {
+                    pagerState.animateScrollToPage(state.studyTab)
+                }
+            }
+
             MajorSegmentedBar(
-                items = listOf("课程", "成绩", "学习通"),
+                items = listOf("学习通", "课程", "成绩"),
                 selectedIndex = state.studyTab,
-                onSelect = { state.studyTab = it },
+                onSelect = { idx ->
+                    // 同步写 studyTab 并驱动 pager；targetPage 会让 external effect 视为已到位。
+                    state.studyTab = idx
+                    scope.launch { pagerState.animateScrollToPage(idx) }
+                },
                 modifier = Modifier.padding(horizontal = 14.dp).padding(bottom = 12.dp),
                 glass = SegmentedGlass.GLASS,
                 backdrop = LocalBackdropEnabled.current
             )
-        }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (external) {
-                ChaoxingTab(state)
-            } else {
-                when (state.studyTab) {
-                    0 -> CoursesTab(state)
-                    1 -> GradesTab(state)
-                    else -> ChaoxingTab(state)
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) { page ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp)
+                        .padding(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    when (page) {
+                        0 -> ChaoxingTab(state)
+                        1 -> CoursesTab(state)
+                        else -> GradesTab(state)
+                    }
                 }
             }
         }
@@ -423,7 +456,7 @@ private fun ChaoxingTab(state: MainState) {
         DzxCard {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("绑定学习通", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
-                Text("绑定后可在本地扫描全部课程的待办作业、签到状态，一键刷新章节进度，并免登录直达学习通网页。", fontSize = 13.sp, color = c.sub, lineHeight = 19.sp)
+                Text("绑定后可在本地扫描全部课程的待办作业、一键刷新进度，并免登录直达学习通网页。", fontSize = 13.sp, color = c.sub, lineHeight = 19.sp)
                 Button(
                     onClick = {
                         state.currentTab = MainTab.ME
@@ -459,7 +492,7 @@ private fun ChaoxingTab(state: MainState) {
                 }
             }
             ChaoxingAction(
-                title = if (state.cxProgressBusy) "读取中" else "章节进度",
+                title = if (state.cxProgressBusy) "刷新中" else "刷新进度",
                 icon = Icons.Outlined.MenuBook,
                 enabled = !state.cxProgressBusy && state.cxData?.courses?.isNotEmpty() == true,
                 modifier = Modifier.weight(1f),
@@ -508,7 +541,7 @@ private fun ChaoxingTab(state: MainState) {
         DzxCard {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    state.cxProgressBusyText.ifBlank { "正在读取章节进度…" },
+                    state.cxProgressBusyText.ifBlank { "正在刷新进度…" },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = c.accent,
@@ -531,7 +564,6 @@ private fun ChaoxingTab(state: MainState) {
         return
     }
 
-    val activeSigns = data.signs.filter { it.active }
     val pendingWorks = data.works.filter { it.bucket != "done" }
     val urgentWorks = pendingWorks.count { it.bucket == "urgent" }
     val completedCourses = data.progresses.count { it.hasRatio && it.total > 0 && it.done >= it.total }
@@ -549,14 +581,24 @@ private fun ChaoxingTab(state: MainState) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text("学习通概览", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                Text("${data.courses.size} 门课程", fontSize = 12.sp, color = c.sub)
+                // 2.2.29：同步时间跟课程数放同一行，跟在课程数后面
+                Text("${data.courses.size} 门课程  ·  $updatedLabel", fontSize = 12.sp, color = c.sub)
+            }
+            // 2.2.30：同步失败（风控/登录过期等）时持续提示，避免把旧数据误当成刚刷新成功
+            state.cxLastSyncError?.let { err ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                        .background(c.danger.copy(alpha = 0.10f)).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("本次同步未完成：$err", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.danger, lineHeight = 17.sp)
+                    Text("当前显示的是上次同步的数据（$updatedLabel）", fontSize = 11.sp, color = c.sub)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OverviewMetric("待办", pendingWorks.size.toString(), if (urgentWorks > 0) c.danger else c.accent, Modifier.weight(1f))
-                OverviewMetric("进行中签到", activeSigns.size.toString(), c.accent, Modifier.weight(1f))
                 OverviewMetric("课程完成", "$completedCourses/${data.progresses.size}", c.accent, Modifier.weight(1f))
             }
-            Text(updatedLabel, fontSize = 11.sp, color = c.sub)
         }
     }
 
@@ -569,53 +611,19 @@ private fun ChaoxingTab(state: MainState) {
         }
     }
 
-    // 签到卡片（支持隐藏/展开）
-    DzxCard {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (activeSigns.isEmpty()) "签到 · 暂无进行中" else "签到 · ${activeSigns.size} 个进行中",
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.text
-                )
-                Text(
-                    if (state.cxSignHide) "展开" else "隐藏",
-                    fontSize = 12.sp, color = c.accent,
-                    modifier = Modifier.clickable { state.cxSignHide = !state.cxSignHide }
-                )
-            }
-            if (!state.cxSignHide && activeSigns.isNotEmpty()) {
-                activeSigns.forEach { s ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(c.rowBg)
-                            .clickable { state.openWeb(s.url, s.courseTitle) }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            "${s.courseTitle} · ${s.title}",
-                            fontSize = 13.sp,
-                            color = c.text,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text("去看看 ›", fontSize = 12.sp, color = c.accent)
-                    }
-                }
-            }
-        }
-    }
+    // 2.2.29：按要求隐藏签到模块（日常用不到）
 
-    // 大分类按钮：作业 / 课程
+    // 大分类按钮：课程 / 作业（2.2.29：按用户要求互换，课程在前）
     MajorSegmentedBar(
-        items = listOf("作业", "课程"),
+        items = listOf("课程", "作业"),
         selectedIndex = state.cxTab,
         onSelect = { state.cxTab = it },
         glass = SegmentedGlass.GLASS,
         backdrop = LocalBackdropEnabled.current
     )
 
-    if (state.cxTab == 0) {
+    // cxTab：0=课程（默认），1=作业
+    if (state.cxTab == 1) {
         // 待交作业按剩余时间升序：最急的在最上面。解析不出时间的排最后。
         val pending = data.works.filter { it.bucket != "done" }
             .sortedBy { it.leftHours ?: Double.MAX_VALUE }

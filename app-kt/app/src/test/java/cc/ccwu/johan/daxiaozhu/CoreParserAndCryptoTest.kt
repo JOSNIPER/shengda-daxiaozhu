@@ -1,6 +1,7 @@
 package cc.ccwu.johan.daxiaozhu
 
 import cc.ccwu.johan.daxiaozhu.data.CourseSlot
+import cc.ccwu.johan.daxiaozhu.data.CxCourse
 import cc.ccwu.johan.daxiaozhu.data.ScheduleUtils
 import cc.ccwu.johan.daxiaozhu.net.ChaoxingClient
 import cc.ccwu.johan.daxiaozhu.net.CryptoUtils

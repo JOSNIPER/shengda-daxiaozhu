@@ -328,6 +328,7 @@ private fun DaXiaoZhuApp(
                     when (key.first) {
                         SubPage.CALENDAR -> CalendarPage(state) { state.subPage = SubPage.NONE }
                         SubPage.ABOUT -> AboutAppPage(state) { state.subPage = SubPage.NONE }
+                        SubPage.ABOUT_AUTHOR -> AboutAuthorPage(state) { state.subPage = SubPage.NONE }
                         SubPage.ACCOUNTS -> AccountsPage(state) { state.subPage = SubPage.NONE }
                         SubPage.STEPS -> cc.ccwu.johan.daxiaozhu.ui.me.StepPage(state) { state.subPage = SubPage.NONE }
                         SubPage.SETTINGS -> SettingsPage(state) { state.subPage = SubPage.NONE }

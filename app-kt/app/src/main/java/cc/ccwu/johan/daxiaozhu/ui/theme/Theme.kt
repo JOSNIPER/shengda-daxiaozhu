@@ -195,6 +195,17 @@ val BG_SCHEMES = listOf(
     BgScheme("soft", "浅白", 0xFFFAFAFB, 0xFF141416, 0xFF9C9CA4, 0xFFA8A8B0),
     // 跟随强调色：光斑和底色都从 accent 派生（原来的行为）
     BgScheme("accent", "跟随强调色", 0xFFF3EFEA, 0xFF181617, null, null),
+    // 🔧 2.2.29：带色调的浅背景 —— 比对应套餐的卡片色略深一点点，
+    //    让白色卡片自然「浮」出来（像米白那样看到轮廓），不靠描边。
+    //    只用于浅色；深色沿用原来的 soft/pure 背景（深色卡本来就比底亮）。
+    //    墨蓝卡 #F8F9FB → 底 #E9EDF2；苔绿卡 #F7FBF8 → 底 #EAF0EB；
+    //    樱粉卡 #FCF8FA → 底 #F3EBEF；墨灰卡 #F5F5F6 → 底 #E9E9EC；
+    //    紫夜卡 #FCF8FA → 底 #EDE8F2。
+    BgScheme("cool-tint", "墨蓝底", 0xFFE9EDF2, 0xFF141416, 0xFF8FAFC9, 0xFF8FB3CC),
+    BgScheme("mint-tint", "苔绿底", 0xFFEAF0EB, 0xFF141416, 0xFF9BC4AC, 0xFF9BC4AC),
+    BgScheme("rose-tint", "樱粉底", 0xFFF3EBEF, 0xFF0F0F11, 0xFFD9A5B4, 0xFFD9A5B4),
+    BgScheme("gray-tint", "墨灰底", 0xFFE9E9EC, 0xFF0F0F11, 0xFFA8A8AE, 0xFFA8A8AE),
+    BgScheme("violet-tint", "紫夜底", 0xFFEDE8F2, 0xFF141416, 0xFFB3A2D4, 0xFFB3A2D4),
 )
 
 fun bgSchemeOf(id: String): BgScheme =
@@ -253,11 +264,12 @@ val THEME_PRESETS = listOf(
     //    底色从 pure（纯白）改成 warm（#F3EFEA 米白），这才是「简朴的米白」。
     //    之前叫「暖棕」但底是纯白，所以看起来偏浅、不够米白。
     ThemePreset("warm", "米白", "warm", "warm", "brown", 0xFF6B5059, 0xFFDCC3C8),
-    ThemePreset("cool", "墨蓝", "soft", "cool", "blue", 0xFF2F5D7C, 0xFF8FB3CC),
-    ThemePreset("moss", "苔绿", "soft", "mint", "green", 0xFF3F6B52, 0xFF9BC4AC),
-    ThemePreset("sakura", "樱粉", "pure", "rose", "pink", 0xFF9C5468, 0xFFD9A5B4),
-    ThemePreset("ink", "墨灰", "pure", "gray", "gray", 0xFF4A4A4E, 0xFFA8A8AE),
-    ThemePreset("violet", "紫夜", "soft", "rose", "purple", 0xFF5E4A87, 0xFFB3A2D4),
+    // 🔧 2.2.29：bgId 换成对应的 *-tint 背景，浅色下卡片轮廓可见（原来用 soft/pure 太接近卡片色）
+    ThemePreset("cool", "墨蓝", "cool-tint", "cool", "blue", 0xFF2F5D7C, 0xFF8FB3CC),
+    ThemePreset("moss", "苔绿", "mint-tint", "mint", "green", 0xFF3F6B52, 0xFF9BC4AC),
+    ThemePreset("sakura", "樱粉", "rose-tint", "rose", "pink", 0xFF9C5468, 0xFFD9A5B4),
+    ThemePreset("ink", "墨灰", "gray-tint", "gray", "gray", 0xFF4A4A4E, 0xFFA8A8AE),
+    ThemePreset("violet", "紫夜", "violet-tint", "rose", "purple", 0xFF5E4A87, 0xFFB3A2D4),
 )
 
 fun themePresetOf(id: String): ThemePreset? = THEME_PRESETS.firstOrNull { it.id == id }
@@ -286,16 +298,6 @@ fun dzxPalette(
     )
 }
 
-val MACARON_HEX = listOf(
-    "#f8d1c5", "#f5c9df", "#efc2a3", "#f7de97", "#e0f5ac",
-    "#ace2e9", "#e3c7f9", "#c1fcd3", "#d2dcf4", "#f3b6b4"
-)
-
-val TEA_HEX = listOf(
-    "#bebcd9", "#d1cfe4", "#b7c2b2", "#ccd4c8",
-    "#d7c0b0", "#e2d0c3", "#b8c7d4", "#cbd6e0"
-)
-
 /**
  * 暗色模式下给课程块「压一层灰」。
  *
@@ -310,18 +312,6 @@ fun Color.mutedOnDark(): Color = Color(
     blue = blue * 0.58f + 0.09f,
     alpha = alpha
 )
-
-fun parseHexColor(hex: String, fallback: Color = Color(0xFFF8D1C5)): Color {
-    return try {
-        val clean = hex.trim().removePrefix("#")
-        val value = clean.toLong(16)
-        if (clean.length == 6) Color(0xFF000000L or value)
-        else if (clean.length == 8) Color(value)
-        else fallback
-    } catch (_: Throwable) {
-        fallback
-    }
-}
 
 @Composable
 fun DaXiaoZhuTheme(

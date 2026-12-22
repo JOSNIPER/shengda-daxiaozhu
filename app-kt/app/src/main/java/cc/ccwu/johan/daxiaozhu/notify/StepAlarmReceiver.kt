@@ -37,6 +37,13 @@ class StepAlarmReceiver : BroadcastReceiver() {
             return h * 60 + mi
         }
 
+        /** Android 12+ 精确闹钟是特殊权限，没给时系统会把 setExact 降级成普通闹钟 */
+        fun canScheduleExact(ctx: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+            return am.canScheduleExactAlarms()
+        }
+
         /** 按 settings.stepAutoDaily 开关安排/取消下一次闹钟 */
         fun scheduleNext(ctx: Context) {
             val s = LocalStore(ctx).loadSettings()
@@ -119,11 +126,22 @@ class StepAlarmReceiver : BroadcastReceiver() {
 
         /** 真正执行一次同步（手动/自动共用） */
         fun runSync(ctx: Context): Pair<Boolean, String> {
-            val s = LocalStore(ctx).loadSettings()
+            val store = LocalStore(ctx)
+            val s = store.loadSettings()
             val pass = CryptoUtil.decrypt(s.zeppPassEnc)
             if (s.zeppUser.isBlank() || pass.isBlank()) return false to "还没绑定 Zepp Life 账号"
             // 自动刷用独立的 dailySteps，和 ▶ 快捷按钮的 quickSteps 互不干扰（华米取当日较高值）
-            val res = ZeppClient.sync(s.zeppUser, pass, s.dailySteps)
+            val steps = s.dailySteps
+            val res = ZeppClient.sync(s.zeppUser, pass, steps)
+            // 🔴 修复「自动刷是假的」之一：成功后回写 lastSteps，
+            //    否则设置页「上次成功刷 X 步」永远停在手动刷的那次。
+            if (res.ok) store.saveSettings(s.copy(lastSteps = steps))
+            // 🔴 自动刷也写历史（来源 auto），这样进页面能看到每天到底刷没刷成功
+            store.appendStepRecord(
+                cc.ccwu.johan.daxiaozhu.data.StepRecord(
+                    System.currentTimeMillis(), if (res.ok) steps else 0, "auto", res.ok, res.msg
+                )
+            )
             return res.ok to res.msg
         }
     }

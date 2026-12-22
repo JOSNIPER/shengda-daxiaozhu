@@ -1,118 +1,14 @@
 package cc.ccwu.johan.daxiaozhu.net
 
+import cc.ccwu.johan.daxiaozhu.data.CxCourse
+import cc.ccwu.johan.daxiaozhu.data.CxException
+import cc.ccwu.johan.daxiaozhu.data.CxProgress
+import cc.ccwu.johan.daxiaozhu.data.CxScanData
+import cc.ccwu.johan.daxiaozhu.data.CxSignItem
+import cc.ccwu.johan.daxiaozhu.data.CxWorkItem
 import org.json.JSONObject
 import org.jsoup.Jsoup
 import java.util.regex.Pattern
-
-class CxException(message: String, val kind: String = "net") : Exception(message)
-
-data class CxCourse(
-    val courseId: String,
-    val classId: String,
-    val cpi: String,
-    val title: String,
-    val url: String,
-    val createTimeSec: Long,
-    // 学校 id（课程数据 belongSchoolId），活动列表接口的 fid 要用它。
-    // 🔴 不是课程页那个 id="fid"（那是别的含义）。带默认值兼容历史备份。
-    val schoolId: String = ""
-)
-
-data class CxWorkItem(
-    val title: String,
-    val courseTitle: String,
-    val status: String,
-    val bucket: String, // urgent(<1天) | soon(<3天) | remind(<7天) | open | done
-    val leftText: String,
-    val url: String,
-    /** 距离截止的小时数，用于排序与「X天X小时」显示；解析不出为 null。 */
-    val leftHours: Double? = null,
-    /** 把 leftText 规整成「3天5小时 / 5小时20分」，避免出现 2138 小时这种。 */
-    val leftPretty: String = leftText
-) {
-    companion object {
-        /** 从「剩余158小时9分钟」「剩余12天3小时」这类文本里解析出总小时数。 */
-        fun parseLeftHours(text: String): Double? {
-            if (text.isBlank()) return null
-            val d = Regex("(\\d+)\\s*天").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val h = Regex("(\\d+)\\s*(?:小时|时)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val m = Regex("(\\d+)\\s*分").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            if (d == 0 && h == 0 && m == 0) return null
-            return d * 24.0 + h + m / 60.0
-        }
-
-        /** 小时数 → 人话。≥1天显示「X天X小时」，否则「X小时X分」。 */
-        fun prettyLeft(hours: Double): String {
-            val totalMin = Math.round(hours * 60).toInt()
-            if (totalMin <= 0) return "已截止"
-            if (totalMin < 60) return "$totalMin 分钟"
-            if (totalMin < 24 * 60) {
-                val h = totalMin / 60
-                val m = totalMin % 60
-                return if (m > 0) "$h 小时 $m 分" else "$h 小时"
-            }
-            val d = totalMin / (24 * 60)
-            val h = (totalMin % (24 * 60)) / 60
-            return if (h > 0) "$d 天 $h 小时" else "$d 天"
-        }
-
-        /**
-         * 紧急度唯一入口：解析文本 + 判完成/截止 + 分档。
-         * 抓取和读缓存都走这里，避免「抓的时候修好了，缓存里还是老档位」。
-         *
-         * <1天 紧急 / <3天 较急 / <7天 提醒 / 其余 不标 / 已完成或已结束 done
-         */
-        fun bucketOf(status: String, leftText: String): String {
-            val doneStates = listOf("已完成", "已提交", "已交", "待批阅", "已批阅", "已互评")
-            val endedStates = listOf("已过期", "已截止", "已结束", "已取消")
-            if (doneStates.any { status.contains(it) } || endedStates.any { status.contains(it) }) return "done"
-            val h = parseLeftHours(leftText) ?: return "open"
-            return when {
-                h < 24 -> "urgent"
-                h < 72 -> "soon"
-                h < 168 -> "remind"
-                else -> "open"
-            }
-        }
-    }
-}
-
-data class CxSignItem(
-    val title: String,
-    val courseTitle: String,
-    val active: Boolean,
-    val url: String
-)
-
-/** 章节页「已完成任务点: N/M」进度（2.2.12 新增，只读） */
-data class CxProgress(
-    val courseId: String,
-    val courseTitle: String,
-    val done: Int,          // 已完成；total<0 时这个值无意义
-    val total: Int,         // -1 = 页面没有表头；0 = 表头读到 0/0；>0 = 正常
-    val pending: Int,       // 剩余任务点；旧版页面没有表头时唯一可靠信息，-1 = 没读到
-    val url: String         // 章节页直达链接（点课程行可跳过去核对）
-) {
-    val hasRatio: Boolean get() = total >= 0
-    val percent: Float get() = if (hasRatio && total > 0) (done.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-    val label: String get() = when {
-        total >= 0 -> "$done/$total"
-        pending > 0 -> "剩 $pending 个"
-        else -> "—"
-    }
-}
-
-data class CxScanData(
-    val courses: List<CxCourse>,
-    val works: List<CxWorkItem>,
-    val signs: List<CxSignItem>,
-    val updatedAt: Long,
-    // 🔴 读失败≠没有。旧版 chaoxing.py 会如实记下失败的课程，
-    //    绝不把「没读到」悄悄变成「0 条待办」。
-    val failed: List<String> = emptyList(),
-    // 章节任务点进度（2.2.12 新增；老缓存读不到就空列表，不报错）
-    val progresses: List<CxProgress> = emptyList()
-)
 
 object ChaoxingClient {
 
@@ -121,7 +17,6 @@ object ChaoxingClient {
     private const val COURSE_REF = "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/interaction"
     private const val COURSE_LIST_HTML = "https://mooc2-ans.chaoxing.com/mooc2-ans/visit/courselistdata"
     private const val WORK_LIST = "https://mooc1.chaoxing.com/mooc2/work/list"
-    private const val ACTIVE_LIST = "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist"
     // 🔴 新版（泛雅）课程页：服务端直出章节树，进度表头就在这份 HTML 里。
     //    必须用 PC UA，安卓 UA 会落到「任务」页签，首屏 HTML 不带章节进度。
     private const val CHAPTER_PAGE =
@@ -170,38 +65,54 @@ object ChaoxingClient {
     }
 
     fun fetchCourses(): List<CxCourse> {
-        try {
-            CookieHttp.get(COURSE_REF)
-        } catch (_: Throwable) {}
+        // 🔴 根因修复（2026-12-21）：学习通 backclazzdata 首次请求常返回空的
+        //    channelList —— 会话/cookie 还没预热好，服务端当次给空数据。
+        //    旧版把空列表当成「真的 0 门课」直接返回，rescanCx 据此覆盖本地数据，
+        //    表现成「点一次同步，课表被清空成 0 门，再点一次才读到 27 门」。
+        //    这里改成：读到空就重新预热 + 重试，最多 3 次，不把「还没准备好」误判成空课表。
+        repeat(3) { attempt ->
+            try {
+                CookieHttp.get(COURSE_REF)
+            } catch (_: Throwable) {}
 
-        val r = CookieHttp.get(
-            COURSE_API,
-            headers = mapOf("Referer" to COURSE_REF)
-        )
-        val txt = r.text()
-        if (txt.contains("passport2.chaoxing.com/login")) {
-            throw CxException("学习通登录已过期，请重新登录", "auth")
+            val r = CookieHttp.get(
+                COURSE_API,
+                headers = mapOf("Referer" to COURSE_REF)
+            )
+            val txt = r.text()
+            // 🔴 用统一的登录态判断：finalUrl / 正文 / API status:false 三处一起看。
+            //    旧版只查正文里的 passport URL，漏掉「请重新登录」和 302 后的登录页，
+            //    导致登录过期被当成空课程，课表被清空。
+            if (r.isLoginPage) {
+                throw CxException("学习通登录已过期，请重新登录", "auth")
+            }
+
+            val parsed = try {
+                parseCoursesJson(JSONObject(txt))
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            if (parsed.isNotEmpty()) return parsed
+
+            // 回退 HTML 解析（顺带再访问一次课程列表页，帮助服务端建立会话）
+            val hr = CookieHttp.get(
+                "$COURSE_LIST_HTML?courseType=1&courseFolderId=0&query=&superstarClass=0",
+                headers = mapOf("Referer" to COURSE_REF)
+            )
+            val hTxt = hr.text()
+            if (hr.isLoginPage) {
+                throw CxException("学习通登录已过期，请重新登录", "auth")
+            }
+            val htmlParsed = parseCoursesHtml(hTxt)
+            if (htmlParsed.isNotEmpty()) return htmlParsed
+
+            // 空结果：等一下再试，让服务端的会话状态落地
+            if (attempt < 2) {
+                try { Thread.sleep(500L * (attempt + 1)) } catch (_: InterruptedException) {}
+            }
         }
-
-        val parsed = try {
-            val j = JSONObject(txt)
-            parseCoursesJson(j)
-        } catch (_: Throwable) {
-            emptyList()
-        }
-
-        if (parsed.isNotEmpty()) return parsed
-
-        // 回退 HTML 解析
-        val hr = CookieHttp.get(
-            "$COURSE_LIST_HTML?courseType=1&courseFolderId=0&query=&superstarClass=0",
-            headers = mapOf("Referer" to COURSE_REF)
-        )
-        val hTxt = hr.text()
-        if (hTxt.contains("passport2.chaoxing.com/login")) {
-            throw CxException("学习通登录已过期，请重新登录", "auth")
-        }
-        return parseCoursesHtml(hTxt)
+        // 三次都是空：如实返回空，交给上层做「不覆盖」保护
+        return emptyList()
     }
 
     internal fun parseCoursesJson(j: JSONObject): List<CxCourse> {
@@ -266,20 +177,22 @@ object ChaoxingClient {
 
         courses.forEachIndexed { idx, c ->
             onProgress(idx + 1, n, c.title)
-            // 🔴 auth 失效必须冒泡，否则 MainState 的「重登重试」永远不触发，
-            //    最终把登录过期伪装成「已刷新，0 项待办」。
+            // 🔴 风控修复：旧版 Python 每门课之间留 0.9s + 抖动，避免请求节奏
+            //    整齐得像机器而触发 antispider。这里对齐，首门不等待。
+            if (idx > 0) {
+                try {
+                    Thread.sleep(700L + (Math.random() * 600).toLong())
+                } catch (_: InterruptedException) {}
+            }
+            // 🔴 2026-12-22：风控冷却后旧路径已恢复（课程页拿令牌 + 作业列表），
+            //    恢复用 fetchCourseWorks 拿真实作业。活动列表经实测只有签到/通知等，
+            //    没有作业条目（27 门全 0），不能当作业来源。
             try {
                 works.addAll(fetchCourseWorks(c))
             } catch (e: CxException) {
-                if (e.kind == "auth") throw e
-                failed.add(c.title)
-            } catch (_: Throwable) {
-                failed.add(c.title)
-            }
-            try {
-                signs.addAll(fetchCourseSigns(c))
-            } catch (e: CxException) {
-                if (e.kind == "auth") throw e
+                // auth（登录过期）和 risk（风控）都必须冒泡：
+                // 宁可整次失败、保留旧数据并提示原因，也不能伪装成「0 项待办」。
+                if (e.kind == "auth" || e.kind == "risk") throw e
                 failed.add(c.title)
             } catch (_: Throwable) {
                 failed.add(c.title)
@@ -299,12 +212,24 @@ object ChaoxingClient {
 
     private fun fetchCourseMeta(c: CxCourse): CourseMeta {
         val url = "https://mooc1.chaoxing.com/visit/stucoursemiddle?courseid=${c.courseId}&clazzid=${c.classId}&cpi=${c.cpi}&ismooc2=1&v=2"
-        val r = CookieHttp.get(url)
+        // 🔴 风控修复（2026-12-21）：诊断发现移动 UA 访问课程页 27/27 门全部被
+        //    重定向到 antispiderShowVerify.ac（HTTP 202），令牌全空。旧版 Python
+        //    全程用 PC UA 一直正常，这里对齐 PC UA + 课程列表页 Referer。
+        val r = CookieHttp.get(url, headers = mapOf(
+            "User-Agent" to PC_UA,
+            "Referer" to COURSE_REF,
+            "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        ))
         val body = r.text()
-        if (body.contains("passport2.chaoxing.com/login")) {
+        val finalUrl = r.finalUrl.ifBlank { url }
+        // 🔴 风控/验证页必须显式识别，绝不能静默变成「0 条作业」。
+        if (r.code == 202 || finalUrl.contains("antispider", true) ||
+            finalUrl.contains("ShowVerify", true) || body.contains("antispiderShowVerify", true)) {
+            throw CxException("学习通触发了风控验证，作业暂时读不到，请稍后再试或重新登录学习通", "risk")
+        }
+        if (r.isLoginPage) {
             throw CxException("学习通登录已过期，请重新登录", "auth")
         }
-        val finalUrl = r.finalUrl.ifBlank { url }
         fun pickHex(regex: String, src: String): String {
             val m = Pattern.compile(regex).matcher(src)
             return if (m.find()) m.group(1).orEmpty() else ""
@@ -322,11 +247,22 @@ object ChaoxingClient {
 
     private fun fetchCourseWorks(c: CxCourse): List<CxWorkItem> {
         val meta = fetchCourseMeta(c)
-        if (meta.stuenc.isBlank() || meta.workEnc.isBlank()) return emptyList()
+        // 🔴 令牌拿不到 = 没读到，不是「这门课没作业」。必须抛错计入 failed，
+        //    绝不能静默返回空列表把用户骗成「暂无待交作业」。
+        if (meta.stuenc.isBlank() || meta.workEnc.isBlank()) {
+            throw CxException("这门课的作业没读到（学习通没给令牌）", "risk")
+        }
         val url = "$WORK_LIST?courseId=${c.courseId}&classId=${c.classId}&cpi=${c.cpi}&ut=s&t=${System.currentTimeMillis()}&stuenc=${meta.stuenc}&enc=${meta.workEnc}"
-        val r = CookieHttp.get(url, headers = mapOf("Referer" to meta.referer))
+        val r = CookieHttp.get(url, headers = mapOf(
+            "User-Agent" to PC_UA,
+            "Referer" to meta.referer
+        ))
         val body = r.text()
-        if (body.contains("passport2.chaoxing.com/login")) {
+        // 作业列表同样可能被风控页拦截，显式识别
+        if (r.code == 202 || body.contains("antispiderShowVerify", true)) {
+            throw CxException("学习通触发了风控验证，作业暂时读不到，请稍后再试", "risk")
+        }
+        if (r.isLoginPage) {
             throw CxException("学习通登录已过期，请重新登录", "auth")
         }
         return parseWorksHtml(body, c.title, url)
@@ -414,7 +350,7 @@ object ChaoxingClient {
         )
         val body = if (r.code == 200) r.text() else ""
         val headPart = body.take(4000)
-        if (headPart.contains("passport2.chaoxing.com", true) || headPart.contains("用户登录")) {
+        if (r.isLoginPage || headPart.contains("passport2.chaoxing.com", true) || headPart.contains("用户登录")) {
             throw CxException("学习通登录已过期，请重新登录", "auth")
         }
         if (body.isBlank()) throw CxException("课程页没读到数据（HTTP ${r.code}）", "parse")
@@ -467,33 +403,4 @@ object ChaoxingClient {
     }
 
     private fun isLoggedOut(body: String): Boolean = body.contains("passport2.chaoxing.com/login")
-
-    private fun fetchCourseSigns(c: CxCourse): List<CxSignItem> {
-        // 🔴 fid 是学校 id（belongSchoolId），硬编码 0 会拿到空活动列表。
-        //    旧版 chaoxing.py:90-93 专门区分过 schoolId 与课程页的 id="fid"。
-        val fid = c.schoolId.ifBlank { "-1" }
-        val url = "$ACTIVE_LIST?fid=$fid&courseId=${c.courseId}&classId=${c.classId}&showNotStartedActive=0&_=${System.currentTimeMillis()}"
-        val r = CookieHttp.get(url, headers = mapOf("Referer" to "https://mobilelearn.chaoxing.com/"))
-        val body = r.text()
-        if (body.contains("passport2.chaoxing.com/login")) {
-            throw CxException("学习通登录已过期，请重新登录", "auth")
-        }
-        val j = try { JSONObject(body) } catch (_: Throwable) {
-            throw CxException("签到列表暂时没读出来，点「重新检查」再试一次", "parse")
-        }
-        val arr = j.optJSONObject("data")?.optJSONArray("activeList") ?: return emptyList()
-        val out = mutableListOf<CxSignItem>()
-        for (i in 0 until arr.length()) {
-            val a = arr.optJSONObject(i) ?: continue
-            val atype = a.optInt("activeType", 0)
-            val status = a.optInt("status", 0)
-            if (atype == 2 && status == 1) {
-                val name = a.optString("nameOne").ifBlank { "签到" }
-                val aid = a.opt("id")?.toString().orEmpty()
-                val signUrl = "https://mobilelearn.chaoxing.com/page/sign/signIn?courseId=${c.courseId}&classId=${c.classId}&activeId=$aid"
-                out.add(CxSignItem(name, c.title, true, signUrl))
-            }
-        }
-        return out
-    }
 }

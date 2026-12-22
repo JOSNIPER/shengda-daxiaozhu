@@ -7,7 +7,7 @@
 面向郑州升达经贸管理学院的校园工具，数据只存本机、纯只读、无广告。
 用 Kotlin + Jetpack Compose 原生重写，安装包只有约 2 MB。
 
-[![下载最新版](https://img.shields.io/badge/下载-v2.2.26-green.svg?style=for-the-badge)](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)
+[![下载最新版](https://img.shields.io/badge/下载-v2.2.30-green.svg?style=for-the-badge)](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 
 </div>
@@ -68,7 +68,7 @@
 
 ## 下载
 
-👉 **[前往 Releases 下载最新版 v2.2.26](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)**（约 2 MB，Android 6.0+）
+👉 **[前往 Releases 下载最新版 v2.2.30](https://github.com/JOSNIPER/shengda-daxiaozhu/releases/latest)**（约 2 MB，Android 6.0+）
 
 教务同步需处于校内网络环境；校外可用学校「零信任」VPN（aTrust，`atrust.shengda.edu.cn`）连接后再同步。课表 / 成绩 / 学习通 / 提醒等大部分功能同步一次后即可离线查看。
 
@@ -94,7 +94,7 @@
 
 | 版本线 | 版本区间 | 技术栈 | 源码目录 | 现状 |
 | --- | --- | --- | --- | --- |
-| **Kotlin 原生（当前主线）** | 2.0 → **2.2.26** | Jetpack Compose + 玻璃 / 配色体系 | [`app-kt/`](app-kt/) | 持续更新，最新 2.2.26（code 293），约 2 MB（R8） |
+| **Kotlin 原生（当前主线）** | 2.0 → **2.2.30** | Jetpack Compose + 玻璃 / 配色体系 | [`app-kt/`](app-kt/) | 持续更新，最新 2.2.30（code 297），约 2 MB（R8） |
 | WebView 混合（历史） | 0.1.x → 1.33beta2 | Python 服务 + WebView / Java 壳 | 源码已移除，安装包见 [Releases](https://github.com/JOSNIPER/shengda-daxiaozhu/releases) | 已停止更新，约 566 KB，最轻 |
 
 从 2.0 起界面改为 Compose 原生渲染，不再依赖 WebView 与本地 Python 服务。

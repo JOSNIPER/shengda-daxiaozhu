@@ -5,6 +5,15 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+/** 刷步历史：一次同步的结果（不含任何账号/个人信息，可明文落盘） */
+data class StepRecord(
+    val time: Long,          // 同步时间（毫秒）
+    val steps: Int,          // 步数；失败时为 0
+    val source: String,      // manual（手动/快捷）| auto（每日自动）
+    val ok: Boolean,         // 是否成功
+    val msg: String          // 结果或失败原因
+)
+
 data class CourseSlot(val day: Int, val period: Int)
 
 data class CourseItem(

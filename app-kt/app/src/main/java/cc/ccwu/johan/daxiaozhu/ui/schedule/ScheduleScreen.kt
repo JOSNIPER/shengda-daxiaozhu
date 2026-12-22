@@ -51,7 +51,7 @@ import cc.ccwu.johan.daxiaozhu.ui.common.DzxModePill
 import cc.ccwu.johan.daxiaozhu.ui.theme.LocalBackdropEnabled
 import cc.ccwu.johan.daxiaozhu.ui.theme.LocalDzxColors
 import cc.ccwu.johan.daxiaozhu.ui.theme.mutedOnDark
-import cc.ccwu.johan.daxiaozhu.ui.theme.parseHexColor
+import cc.ccwu.johan.daxiaozhu.data.parseHexColor
 import kotlinx.coroutines.launch
 import java.util.Calendar
 

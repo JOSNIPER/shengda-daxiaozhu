@@ -1,12 +1,6 @@
 package cc.ccwu.johan.daxiaozhu.data
 
 import android.content.Context
-import cc.ccwu.johan.daxiaozhu.net.CxCourse
-import cc.ccwu.johan.daxiaozhu.net.CxProgress
-import cc.ccwu.johan.daxiaozhu.net.CxScanData
-import cc.ccwu.johan.daxiaozhu.net.CxSignItem
-import cc.ccwu.johan.daxiaozhu.net.CxWorkItem
-import cc.ccwu.johan.daxiaozhu.ui.theme.MACARON_HEX
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,6 +37,25 @@ class LocalStore(context: Context) {
             val isLegacyWarmPreset = rawPreset == "warm" &&
                 rawBg == "pure" && rawSurface == "warm" && rawAccent == "brown"
 
+            // 🔧 2.2.29：其余套餐的浅背景从 soft/pure 换成带色调的 *-tint，
+            //    让卡片轮廓可见。仅当「套餐 id + 三通道」完整命中旧组合才迁移，
+            //    用户自己搭配过的组合一律不动。
+            val legacyPresetBg = mapOf(
+                "cool" to ("soft" to "cool-tint"),
+                "moss" to ("soft" to "mint-tint"),
+                "sakura" to ("pure" to "rose-tint"),
+                "ink" to ("pure" to "gray-tint"),
+                "violet" to ("soft" to "violet-tint")
+            )
+            val migratedBg = when {
+                isLegacyWarmPreset -> "warm"
+                rawPreset == "warm" -> rawBg
+                else -> {
+                    val (oldBg, newBg) = legacyPresetBg[rawPreset] ?: ("" to rawBg)
+                    if (rawBg == oldBg) newBg else rawBg
+                }
+            }
+
             AppSettings(
                 semester = o.optString("semester", "2026-2027 学年 第一学期"),
                 startDate = o.optString("startDate", "2026-09-07"),
@@ -58,7 +71,7 @@ class LocalStore(context: Context) {
                 accentTheme = rawAccent,
                 surfaceTheme = rawSurface,
                 themePreset = rawPreset,
-                bgTheme = if (isLegacyWarmPreset) "warm" else rawBg,
+                bgTheme = migratedBg,
                 fontFollowSystem = o.optBoolean("fontFollowSystem", true),
                 bottomBarStyle = o.optString("bottomBarStyle", "floating"),
                 liquidMotion = o.optBoolean("liquidMotion", true),
@@ -525,6 +538,56 @@ class LocalStore(context: Context) {
             })
         }
         sp.edit().putString("customEvents", arr.toString()).apply()
+    }
+
+    // ── 刷步历史（明文即可：只有步数/时间/结果，不含账号密码或个人信息） ──
+    companion object {
+        private const val STEP_HISTORY_KEY = "stepHistory"
+        private const val STEP_HISTORY_MAX = 50
+    }
+
+    fun loadStepHistory(): List<StepRecord> {
+        val raw = sp.getString(STEP_HISTORY_KEY, "[]") ?: "[]"
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                StepRecord(
+                    time = o.optLong("time"),
+                    steps = o.optInt("steps"),
+                    source = o.optString("source", "manual"),
+                    ok = o.optBoolean("ok", true),
+                    msg = o.optString("msg")
+                )
+            }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** 追加一条，保留最近 STEP_HISTORY_MAX 条（数组头是最新） */
+    fun appendStepRecord(r: StepRecord) {
+        val list = loadStepHistory().toMutableList()
+        list.add(0, r)
+        saveStepHistory(list.take(STEP_HISTORY_MAX))
+    }
+
+    fun saveStepHistory(list: List<StepRecord>) {
+        val arr = JSONArray()
+        list.forEach { r ->
+            arr.put(JSONObject().apply {
+                put("time", r.time)
+                put("steps", r.steps)
+                put("source", r.source)
+                put("ok", r.ok)
+                put("msg", r.msg)
+            })
+        }
+        sp.edit().putString(STEP_HISTORY_KEY, arr.toString()).apply()
+    }
+
+    fun clearStepHistory() {
+        sp.edit().remove(STEP_HISTORY_KEY).apply()
     }
 
     fun loadCourseNotes(): Map<String, CourseNote> {

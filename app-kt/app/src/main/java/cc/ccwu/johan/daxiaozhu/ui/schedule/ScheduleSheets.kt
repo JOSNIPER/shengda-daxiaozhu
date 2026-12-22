@@ -33,8 +33,8 @@ import cc.ccwu.johan.daxiaozhu.ui.common.DzxSheet
 import cc.ccwu.johan.daxiaozhu.ui.common.MajorSegmentedBar
 import cc.ccwu.johan.daxiaozhu.ui.common.SegmentedGlass
 import cc.ccwu.johan.daxiaozhu.ui.theme.LocalDzxColors
-import cc.ccwu.johan.daxiaozhu.ui.theme.MACARON_HEX
-import cc.ccwu.johan.daxiaozhu.ui.theme.parseHexColor
+import cc.ccwu.johan.daxiaozhu.data.MACARON_HEX
+import cc.ccwu.johan.daxiaozhu.data.parseHexColor
 
 private val CU_EMOJIS = listOf(
     "📚", "📖", "💻", "🧪", "📝", "🎨", "🎤", "🎵",

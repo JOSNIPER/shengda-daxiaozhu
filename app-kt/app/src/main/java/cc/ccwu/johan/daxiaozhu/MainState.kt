@@ -10,9 +10,8 @@ import androidx.compose.ui.graphics.Color
 import cc.ccwu.johan.daxiaozhu.data.*
 import cc.ccwu.johan.daxiaozhu.net.*
 import cc.ccwu.johan.daxiaozhu.notify.ClassAlarmReceiver
-import cc.ccwu.johan.daxiaozhu.ui.theme.MACARON_HEX
-import cc.ccwu.johan.daxiaozhu.ui.theme.TEA_HEX
-import cc.ccwu.johan.daxiaozhu.ui.theme.parseHexColor
+import cc.ccwu.johan.daxiaozhu.notify.StepAlarmReceiver
+import cc.ccwu.johan.daxiaozhu.domain.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,7 +21,7 @@ import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 enum class MainTab { SCHEDULE, STUDY, LIFE, ME }
-enum class SubPage { NONE, CALENDAR, ABOUT, ACCOUNTS, SETTINGS, DISPLAY, NOTICE, STEPS, ARCHIVE, CLASS_NOTIFY }
+enum class SubPage { NONE, CALENDAR, ABOUT, ABOUT_AUTHOR, ACCOUNTS, SETTINGS, DISPLAY, NOTICE, STEPS, ARCHIVE, CLASS_NOTIFY }
 
 data class NextBannerState(
     val tag: String,
@@ -43,6 +42,18 @@ class MainState(private val ctx: Context) {
     var customCourses by mutableStateOf(store.loadCustomCourses())
     var customEvents by mutableStateOf(store.loadCustomEvents())
     var courseNotes by mutableStateOf(store.loadCourseNotes())
+    /** 刷步历史（手动/自动共用；自动刷在 Receiver 里写 store，进页面时 refresh 即可见） */
+    var stepHistory by mutableStateOf(store.loadStepHistory())
+
+    fun refreshStepHistory() { stepHistory = store.loadStepHistory() }
+
+    /** 记一条刷步结果：手动入口调这里；自动刷走 Receiver 的 LocalStore 直写。 */
+    fun recordStep(steps: Int, source: String, ok: Boolean, msg: String) {
+        store.appendStepRecord(
+            StepRecord(System.currentTimeMillis(), if (ok) steps else 0, source, ok, msg)
+        )
+        refreshStepHistory()
+    }
 
     var jwUser by mutableStateOf(store.loadJwCred().first)
     var jwSyncedAt by mutableStateOf(store.loadJwSyncedAt())
@@ -62,11 +73,13 @@ class MainState(private val ctx: Context) {
     /** 2.2.12：章节进度是单独一键刷新的，跟全量扫描的进度条分开。 */
     var cxProgressBusy by mutableStateOf(false)
     var cxProgressBusyText by mutableStateOf("")
+    /** 最近一次同步失败原因（风控/登录过期等）；成功时清空。用于概览页持续提示当前是旧数据。 */
+    var cxLastSyncError by mutableStateOf<String?>(null)
     var cxSignHide by mutableStateOf(false)
-    var cxTab by mutableIntStateOf(0) // 0=作业, 1=课程
+    var cxTab by mutableIntStateOf(0) // 0=课程, 1=作业（2.2.29 互换）
 
     var currentTab by mutableStateOf(MainTab.SCHEDULE)
-    var studyTab by mutableIntStateOf(0) // 0=课程, 1=成绩, 2=学习通
+    var studyTab by mutableIntStateOf(0) // 0=学习通, 1=课程, 2=成绩（2.2.29 学习通移到最左，默认tab）
     var subPage by mutableStateOf(SubPage.NONE)
     /** 显示设置的浮窗形态开关（整页里可以切回来做快速调整）。 */
     var showDisplaySheet by mutableStateOf(false)
@@ -98,6 +111,9 @@ class MainState(private val ctx: Context) {
         }
         settings = store.assignAutoColors(courses, settings)
         syncAlarms()
+        // 🔴 自动刷步数：每次打开 App 都补排一次闹钟。
+        //    链式单次闹钟在进程被 ROM 杀掉后不会自愈，这里靠冷启动兜底重排。
+        StepAlarmReceiver.scheduleNext(ctx)
     }
 
     fun showToast(msg: String) {
@@ -486,27 +502,27 @@ class MainState(private val ctx: Context) {
         }
         return try {
             val scan = withContext(Dispatchers.IO) {
-                try {
-                    ChaoxingClient.scanAll { i, n, title -> report(i, n, title) }
-                } catch (e: CxException) {
-                    if (e.kind == "auth" && pass.isNotBlank()) {
-                        ChaoxingClient.login(phone, pass)
-                        ChaoxingClient.scanAll { i, n, title -> report(i, n, title) }
-                    } else throw e
-                }
+                CxSyncCoordinator.scanWithRelogin(phone, pass) { i, n, title -> report(i, n, title) }
             }
             store.saveCookiesJson(CookieHttp.dumpCookies())
+            // 🔴 兜底保护：本次一门课都没读到（服务端异常/限流/会话未就绪），
+            //    绝不能用空结果覆盖本地已有课程，否则用户点一次同步就把课表清空。
+            //    宁可提示失败、保留旧数据，也不要伪装成「已刷新，0 门课程」。
+            if (scan.courses.isEmpty()) {
+                val msg = "这次没读到课程列表，原有数据已保留，请稍后重试"
+                cxLastSyncError = msg
+                return Result.failure(CxException(msg, "parse"))
+            }
             // 🔴 进度是「一键刷新」单独抓的，全量扫描不带这个字段。
             //    直接覆盖会把老进度清零，所以按课程 id 保留还存在的那些。
-            val keep = cxData?.progresses.orEmpty().filter { p ->
-                scan.courses.any { it.courseId == p.courseId }
-            }
-            val merged = if (keep.isEmpty()) scan else scan.copy(progresses = keep)
+            val merged = CxSyncCoordinator.mergeScanProgress(cxData, scan)
             cxData = merged
             store.saveCxData(merged)
+            cxLastSyncError = null
             val failedHint = if (merged.failed.isEmpty()) "" else "，${merged.failed.size} 门没读到"
             Result.success("已刷新，${scan.works.count { it.bucket != "done" }} 项待办$failedHint")
         } catch (e: Throwable) {
+            cxLastSyncError = e.message?.takeIf { it.isNotBlank() } ?: "同步失败"
             Result.failure(e)
         } finally {
             cxScanning = false
@@ -536,29 +552,14 @@ class MainState(private val ctx: Context) {
         val (phone, pass) = store.loadCxCred()
         return try {
             val result = withContext(Dispatchers.IO) {
-                val list = mutableListOf<CxProgress>()
-                val failed = mutableListOf<String>()
-                for ((i, crs) in courses.withIndex()) {
+                CxSyncCoordinator.refreshProgress(courses, phone, pass) { i, n, title ->
                     withContext(Dispatchers.Main) {
-                        cxProgressBusyText = "正在读取第 ${i + 1}/${courses.size} 门：${crs.title}"
-                    }
-                    try {
-                        list.add(ChaoxingClient.fetchCourseProgress(crs))
-                    } catch (e: CxException) {
-                        if (e.kind == "auth" && pass.isNotBlank()) {
-                            // 登录过期就重登一次；这里再失败会冒泡到最外层，直接提示用户重新绑定
-                            ChaoxingClient.login(phone, pass)
-                            list.add(ChaoxingClient.fetchCourseProgress(crs))
-                        } else {
-                            failed.add(crs.title)
-                        }
-                    } catch (_: Throwable) {
-                        failed.add(crs.title)
+                        cxProgressBusyText = "正在读取第 ${i + 1}/$n 门：$title"
                     }
                 }
-                list.toList() to failed.toList()
             }
-            val (list, failed) = result
+            val list = result.progresses
+            val failed = result.failed
             store.saveCookiesJson(CookieHttp.dumpCookies())
             // 全军覆没时如实报错，别把旧进度清掉又弹「已刷新 0 门」这种假成功
             if (list.isEmpty() && failed.isNotEmpty()) {
@@ -566,11 +567,7 @@ class MainState(private val ctx: Context) {
                     "${failed.size} 门全没读到，先看「${failed.first()}」：可能登录过期或页面改版", "parse"
                 ))
             }
-            cxData?.let { cur ->
-                val merged = cur.copy(
-                    progresses = if (list.isEmpty()) cur.progresses else list,
-                    failed = (cur.failed + failed).distinct()
-                )
+            CxSyncCoordinator.mergeProgress(cxData, list, failed)?.let { merged ->
                 cxData = merged
                 store.saveCxData(merged)
             }

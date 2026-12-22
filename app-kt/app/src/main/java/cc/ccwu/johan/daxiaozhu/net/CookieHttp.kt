@@ -27,6 +27,28 @@ data class HttpResp(
 
     fun header(name: String): String =
         headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull() ?: ""
+
+    /**
+     * 🔴 登录态判断（2026-12-21 修复）：不能只看正文里有没有
+     *    "passport2.chaoxing.com/login" —— 跟随重定向后登录页正文只有 <title>登录</title>，
+     *    那个字符串在 URL 里不在正文里；API 未登录时正文是
+     *    {"result":0,"msg":"请重新登录","status":false}，也不含该字符串。
+     *    旧检测漏掉这两种，把「登录过期」误判成「空课程」写进缓存，
+     *    表现成「点一次同步课表清空、再点一次才有」。
+     *    三处一起看：finalUrl / 正文 / API 的 status:false。
+     */
+    val isLoginPage: Boolean
+        get() {
+            if (finalUrl.contains("passport2.chaoxing.com", true) ||
+                finalUrl.contains("/login", true) && finalUrl.contains("chaoxing", true)) return true
+            val t = text()
+            if (t.contains("passport2.chaoxing.com/login", true)) return true
+            if (t.contains("<title>登录</title>", true)) return true
+            if (t.contains("请重新登录")) return true
+            // API 未登录：{"result":0,"status":false,...}
+            if (t.contains("\"status\":false") && t.contains("result")) return true
+            return false
+        }
 }
 
 object CookieHttp {
@@ -92,7 +114,18 @@ object CookieHttp {
             val loc = respHeaders.entries.firstOrNull { it.key.equals("Location", true) }?.value?.firstOrNull()
             if (!loc.isNullOrBlank()) {
                 val nextUrl = URL(URL(url), loc).toString()
-                return request("GET", nextUrl, null, emptyMap(), true, timeoutMs, hops + 1)
+                // 🔴 重定向时保留 UA / Referer：学习通会校验来源，丢掉 Referer 容易被判异常。
+                //    但跨域名（跳 passport 登录页）时不能把原站 Referer 带过去。
+                val sameHost = try {
+                    URL(nextUrl).host.equals(URL(url).host, true) ||
+                        URL(nextUrl).host.endsWith("." + URL(url).host.removePrefix("www."), true)
+                } catch (_: Throwable) { false }
+                val carried = if (sameHost) {
+                    headers.filterKeys { it.equals("User-Agent", true) || it.equals("Referer", true) }
+                } else {
+                    headers.filterKeys { it.equals("User-Agent", true) }
+                }
+                return request("GET", nextUrl, null, carried, true, timeoutMs, hops + 1)
             }
         }
         return HttpResp(code, bytes, respHeaders, url)

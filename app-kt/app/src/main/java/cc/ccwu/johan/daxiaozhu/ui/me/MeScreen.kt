@@ -97,7 +97,6 @@ fun MeScreen(state: MainState) {
     var showSyncConfirm by remember { mutableStateOf(false) }
     var showJwBindDialog by remember { mutableStateOf(false) }
     var showHiddenSheet by remember { mutableStateOf(false) }
-    var showAboutAuthorSheet by remember { mutableStateOf(false) }
     var stepQuickRunning by remember { mutableStateOf(false) }
 
     val p = state.profile
@@ -312,17 +311,19 @@ fun MeScreen(state: MainState) {
                                     stepQuickRunning = true
                                     state.showToast("正在同步 ${state.settings.quickSteps} 步…")
                                     scope.launch {
+                                        val steps = state.settings.quickSteps
                                         val res = withContext(Dispatchers.IO) {
                                             ZeppClient.sync(
                                                 user,
                                                 CryptoUtil.decrypt(state.settings.zeppPassEnc),
-                                                state.settings.quickSteps
+                                                steps
                                             )
                                         }
                                         stepQuickRunning = false
                                         state.showToast(res.msg)
+                                        state.recordStep(steps, "manual", res.ok, res.msg)
                                         if (res.ok) {
-                                            state.updateSettings { it.copy(lastSteps = state.settings.quickSteps) }
+                                            state.updateSettings { it.copy(lastSteps = steps) }
                                         }
                                     }
                                 }
@@ -425,7 +426,7 @@ fun MeScreen(state: MainState) {
             DzxCard {
                 Spacer(Modifier.height(4.dp))
                 DzxPillRow("关于软件", "使用特色与说明", onClick = { state.subPage = SubPage.ABOUT })
-                DzxPillRow("关于作者与更新", "v${BuildConfig.VERSION_NAME}", onClick = { showAboutAuthorSheet = true })
+                DzxPillRow("关于作者与更新", "v${BuildConfig.VERSION_NAME}", onClick = { state.subPage = SubPage.ABOUT_AUTHOR })
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -471,9 +472,6 @@ fun MeScreen(state: MainState) {
     }
     if (showHiddenSheet) {
         HiddenCoursesSheet(state) { showHiddenSheet = false }
-    }
-    if (showAboutAuthorSheet) {
-        AboutAuthorSheet(state) { showAboutAuthorSheet = false }
     }
 }
 
@@ -591,7 +589,7 @@ fun AboutAppPage(state: MainState, onBack: () -> Unit) {
             Triple(Icons.Outlined.School, "导入课表", "复制提示词发给 AI 转成 JSON，粘贴导入一直用")
         else
             Triple(Icons.Outlined.Insights, "成绩与绩点", "按学期分类、绩点趋势、成绩高低分色"),
-        Triple(Icons.Outlined.School, "学习通", "作业、签到、章节进度一站查看，免登录直达"),
+        Triple(Icons.Outlined.School, "学习通", "作业、课程进度一站查看，免登录直达"),
         Triple(Icons.Outlined.Lock, "数据本地", "凭据加密存储，JSON 备份可换机恢复")
     )
     Column(Modifier.fillMaxSize().background(if (LocalBackdropEnabled.current) Color.Transparent else c.bg)) {
@@ -760,7 +758,7 @@ fun AccountsPage(state: MainState, onBack: () -> Unit) {
                         val cnt = state.cxData?.courses?.size ?: 0
                         Text("账号：${state.cxPhone} · 已扫描 $cnt 门课程", fontSize = 12.sp, color = c.sub)
                     } else {
-                        Text("绑定后可在「学习 -> 学习通」查看未交作业、签到活动，并一键直达网页。", fontSize = 12.sp, color = c.sub)
+                        Text("绑定后可在「学习 -> 学习通」查看未交作业、课程进度，并一键直达网页。", fontSize = 12.sp, color = c.sub)
                     }
                     if (state.cxScanning && state.cxProgressText.isNotBlank()) {
                         Text(state.cxProgressText, fontSize = 12.sp, color = c.accent)
@@ -1071,7 +1069,7 @@ private fun CxBindDialog(state: MainState, onDismiss: () -> Unit) {
                                 onDismiss()
                                 state.subPage = SubPage.NONE
                                 state.currentTab = cc.ccwu.johan.daxiaozhu.MainTab.STUDY
-                                state.studyTab = 2
+                                state.studyTab = 0 // 2.2.29：学习通移到最左（索引 0）
                                 state.startCxRescanInBackground()
                             }
                             .onFailure { err ->
@@ -1713,99 +1711,6 @@ fun ArchivePage(state: MainState, onBack: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AboutAuthorSheet(state: MainState, onDismiss: () -> Unit) {
-    val c = LocalDzxColors.current
-    DzxSheet(onDismiss = onDismiss, extra = 20.dp) {
-        Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("关于作者与更新", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-
-            // 作者卡
-            Row(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.fill).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier.size(46.dp).clip(CircleShape).background(c.accent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        painter = androidx.compose.ui.res.painterResource(R.drawable.author_avatar),
-                        contentDescription = "作者头像",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(46.dp).clip(CircleShape)
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("JOSNIPER", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
-                    Text("独立开发者", fontSize = 12.sp, color = c.sub)
-                }
-            }
-
-            // 版本：直接读 BuildConfig，避免每次发版忘记改这里的硬编码。
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("版本", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
-                Text(
-                    "达小助 v${BuildConfig.VERSION_NAME}（code ${BuildConfig.VERSION_CODE}）· Kotlin + Jetpack Compose 原生重构版",
-                    fontSize = 13.sp,
-                    color = c.text
-                )
-            }
-
-            // 链接（GitHub 仓库 / 作者主页）
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("链接", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
-                listOf(
-                    Triple("GitHub 开源仓库", "github.com/JOSNIPER/shengda-daxiaozhu", "https://github.com/JOSNIPER/shengda-daxiaozhu"),
-                    Triple("作者主页", "johan.ccwu.cc", "https://johan.ccwu.cc/")
-                ).forEach { (title, sub, url) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(c.fill)
-                            .clickable { state.openWeb(url, title) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.text)
-                            Text(sub, fontSize = 11.sp, color = c.sub)
-                        }
-                        Text("↗", fontSize = 14.sp, color = c.accent)
-                    }
-                }
-            }
-
-            // 更新说明
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("本次更新", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
-                listOf(
-                    "个人信息弹窗移除「学校 / 学院」输入框，减少不必要的信息收集",
-                    "学习通「打开网页」改名「个人主页」，课程搜索框统一为全局扁平样式",
-                    "章节进度不再显示进度条，只写 15/15 这类数字，课程条高度保持不动",
-                    "备份只含课表等学习数据，不含姓名、学号、班级和任何账号密码",
-                    "账号密码、Cookie 与个人信息改为本机加密保存，密钥不可导出"
-                ).forEach { Text("· $it", fontSize = 12.sp, color = c.text, lineHeight = 18.sp) }
-            }
-
-            // 免责声明
-            Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.fill).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text("说明", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.sub)
-                Text("本应用是纯只读的校园工具，直接读取教务与学习通公开页面，绝不代替你提交任何教务、考试或签到操作。数据仅保存在本机，换机或升级前可在「我的 → 备份数据与导入」导出 JSON 恢复。", fontSize = 12.sp, color = c.text, lineHeight = 18.sp)
-            }
-        }
-    }
-}
-
 /** 全局统一紧凑输入框：标签在上方小字，输入区扁平框。
  *  替代 Material 默认 OutlinedTextField + 浮动 label（又大又占地方、样式不统一）。
  *  multiLine=true 时用于粘贴 JSON 等多行内容。 */
@@ -1914,6 +1819,10 @@ fun StepPage(state: MainState, onBack: () -> Unit) {
     var running by remember { mutableStateOf(false) }
     var ok by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    var historyExpanded by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    // 进入页面时读一次历史：自动刷是在 Receiver 里写 store 的，内存 state 不会自己更新
+    LaunchedEffect(Unit) { state.refreshStepHistory() }
 
     /** 校验并保存自动刷配置；返回 null=成功，否则返回错误文案 */
     fun saveAutoConfig(): String? {
@@ -1995,6 +1904,7 @@ fun StepPage(state: MainState, onBack: () -> Unit) {
                                         ok = res.ok
                                         result = res.msg
                                         state.showToast(res.msg)
+                                        state.recordStep(steps, "manual", res.ok, res.msg)
                                         if (res.ok) {
                                             state.updateSettings { it.copy(quickSteps = steps, lastSteps = steps) }
                                         }
@@ -2045,6 +1955,34 @@ fun StepPage(state: MainState, onBack: () -> Unit) {
                         }
 
                         if (state.settings.stepAutoDaily) {
+                            // 🔴 Android 12+ 精确闹钟是特殊权限，没给时系统会限速闹钟，
+                            //    自动刷可能晚几分钟甚至不触发 —— 给出提示并一键跳系统设置。
+                            if (!StepAlarmReceiver.canScheduleExact(ctx)) {
+                                Column(
+                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                        .background(c.accentSoft).padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "系统未授予「精确闹钟」权限，自动刷可能不准时。点下面开启后才会按设定时间执行。",
+                                        fontSize = 12.sp, color = c.text, lineHeight = 17.sp
+                                    )
+                                    Text(
+                                        "前往开启 →",
+                                        fontSize = 12.sp, color = c.accent, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.clickable {
+                                            runCatching {
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                    ctx.startActivity(
+                                                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                             DzxBindField(
                                 label = "自动刷步数",
                                 value = dailyText,
@@ -2121,6 +2059,76 @@ fun StepPage(state: MainState, onBack: () -> Unit) {
                             }) {
                                 Text("解绑")
                             }
+                        }
+                    }
+                }
+
+                // ── 刷步历史 ──
+                DzxCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("刷步记录", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+                            Text("最近 ${state.stepHistory.size} 条", fontSize = 11.sp, color = c.sub)
+                        }
+                        if (state.stepHistory.isEmpty()) {
+                            Text("还没有记录，刷一次步数后这里会显示结果。", fontSize = 12.sp, color = c.sub, lineHeight = 17.sp)
+                        } else {
+                            val shown = if (historyExpanded) state.stepHistory else state.stepHistory.take(5)
+                            val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+                            shown.forEach { rec ->
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        Modifier.size(8.dp).clip(CircleShape)
+                                            .background(if (rec.ok) c.accent else c.danger)
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "${fmt.format(Date(rec.time))} · ${if (rec.source == "auto") "自动" else "手动"}",
+                                            fontSize = 12.sp, color = c.text
+                                        )
+                                        Text(
+                                            if (rec.ok) "同步成功" else "失败 · ${rec.msg}",
+                                            fontSize = 11.sp, color = if (rec.ok) c.sub else c.danger,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    Text(
+                                        if (rec.ok) "${rec.steps} 步" else "—",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (rec.ok) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (rec.ok) c.accent else c.sub
+                                    )
+                                }
+                            }
+                            if (state.stepHistory.size > 5) {
+                                Text(
+                                    if (historyExpanded) "收起" else "查看更早记录（${state.stepHistory.size - 5} 条）",
+                                    fontSize = 12.sp, color = c.accent,
+                                    modifier = Modifier.clickable { historyExpanded = !historyExpanded }
+                                )
+                            }
+                            Text(
+                                if (confirmClearHistory) "确定清空？再点一次确认" else "清空记录",
+                                fontSize = 12.sp, color = if (confirmClearHistory) c.danger else c.sub,
+                                modifier = Modifier.clickable {
+                                    if (confirmClearHistory) {
+                                        state.store.clearStepHistory()
+                                        state.refreshStepHistory()
+                                        confirmClearHistory = false
+                                        state.showToast("刷步记录已清空")
+                                    } else {
+                                        confirmClearHistory = true
+                                    }
+                                }
+                            )
                         }
                     }
                 }
